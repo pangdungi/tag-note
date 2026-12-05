@@ -168,7 +168,7 @@ const LINKS_VIEW_TABS = [
 
 const BOOKS_MEMO_VIEW_TABS = [
   { id: 'scroll', label: '스크롤' },
-  { id: 'page', label: '페이지' },
+  { id: 'page', label: '깜지' },
 ] as const
 
 type BooksMemoViewMode = 'page' | 'scroll'
