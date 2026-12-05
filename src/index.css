@@ -235,7 +235,7 @@ html {
   font-family: var(--scroll-memo-font-family);
 }
 
-.app-font :is(.tag-memos-flip-text, .tag-memos-flip-empty, .kkamji-memo-text) {
+.app-font :is(.tag-memos-flip-text, .tag-memos-flip-empty) {
   font-family: var(--page-memo-font-family);
   line-height: 1.85;
 }
@@ -9937,7 +9937,8 @@ button.folder-memos-page-tag:hover {
 .folder-memos-view--page.folder-memos-view--flip {
   align-items: stretch;
   justify-content: stretch;
-  padding: 0.2rem 0.35rem 0.35rem;
+  padding: 0.15rem 0.4rem 0.3rem;
+  background: #fff;
 }
 
 .folder-memos-flip-dialog {
@@ -9980,29 +9981,53 @@ button.folder-memos-page-tag:hover {
 }
 
 .folder-memos-view--page .tag-memos-flip-page--front {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  padding-inline: 0.15rem;
+  box-sizing: border-box;
   container-type: size;
   background: transparent;
 }
 
 .kkamji-page {
-  width: min(100cqw, calc(100cqh * 210 / 297));
-  aspect-ratio: 210 / 297;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
   box-sizing: border-box;
-  border: 1.25px solid #111111;
+  border: 1.25px solid #8a8a8a;
   border-radius: 2px;
-  background: var(--paper-fill);
+  background: #fff;
   overflow: hidden;
+  justify-self: center;
 }
 
 .kkamji-sheet {
+  position: relative;
+  width: 100%;
   height: 100%;
   box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 0.45rem 0.15rem 0.35rem;
+  padding: 0.4rem 0.28rem 0.3rem;
+}
+
+.kkamji-sheet::before,
+.kkamji-sheet::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #8a8a8a;
+  pointer-events: none;
+}
+
+.kkamji-sheet::before {
+  left: calc(0.28rem + (100% - 0.56rem) / 3);
+}
+
+.kkamji-sheet::after {
+  left: calc(0.28rem + (100% - 0.56rem) * 2 / 3);
 }
 
 .kkamji-sheet--empty {
@@ -10011,12 +10036,18 @@ button.folder-memos-page-tag:hover {
   justify-content: center;
 }
 
+.kkamji-sheet--empty::before,
+.kkamji-sheet--empty::after {
+  display: none;
+}
+
 .kkamji-col {
+  box-sizing: border-box;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 0 0.28rem;
-  border-left: 1px solid #111111;
+  padding: 0 0.22rem;
+  border-left: none;
 }
 
 .kkamji-col:first-child {
@@ -10029,16 +10060,16 @@ button.folder-memos-page-tag:hover {
 }
 
 .kkamji-memo-window--tail {
-  margin-bottom: 0.28rem;
+  margin-bottom: 0;
 }
 
 .kkamji-memo {
   box-sizing: border-box;
   width: 100%;
   margin: 0;
-  padding: 0.28rem 0.32rem 0.38rem;
-  border: 1px solid #d8dce2;
-  background: #fff;
+  padding: 0 0 0.4rem;
+  border: none;
+  background: transparent;
 }
 
 .kkamji-memo--open {
@@ -10081,6 +10112,7 @@ button.kkamji-memo-tag:hover {
 
 .kkamji-memo-text {
   margin: 0;
+  font-family: var(--app-font-family);
   font-size: 11pt;
   line-height: 1.45;
   color: #111111;

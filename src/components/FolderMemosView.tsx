@@ -10,12 +10,6 @@ import { displaySourceTitle } from '../lib/sourceUtils'
 import { displayTagName, formatHashtagLabel } from '../lib/tagUtils'
 import { MemoBodyContent } from './MemoBodyContent'
 import { useOpenOnTap } from '../hooks/useOpenOnTap'
-import {
-  MemoTagJumpBar,
-  collectContextJumpTags,
-  firstNoteIndexWithTag,
-} from './MemoTagJumpBar'
-
 type Props = {
   notes: NoteWithTags[]
   loading: boolean
@@ -168,7 +162,7 @@ function packKkamjiPages(
   columnHeight: number,
   gap: number,
 ): KkamjiPage[] {
-  const limit = Math.max(0, columnHeight - 4)
+  const limit = Math.max(0, columnHeight - 28)
   if (limit <= 0 || blocks.length === 0) {
     return [
       [
@@ -226,8 +220,7 @@ function packKkamjiPages(
           continue
         }
       }
-      const end = Math.min(box.height, done + take)
-      const snappedEnd = end >= box.height - 0.5 ? end : Math.floor(end)
+      const snappedEnd = Math.min(box.height, done + take)
       const sliceHeight = snappedEnd - done
       if (sliceHeight <= 0.5) {
         nextColumn()
@@ -550,6 +543,9 @@ export function FolderMemosView({
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState<KkamjiPage[]>([emptyKkamjiPage()])
   const [columnBox, setColumnBox] = useState({ width: 0, height: 0 })
+  const [fontReady, setFontReady] = useState(
+    () => document.fonts?.status === 'loaded',
+  )
   const sheetRef = useRef<HTMLDivElement>(null)
   const measureRef = useRef<HTMLDivElement>(null)
   const touchStart = useRef<{ x: number; y: number } | null>(null)
@@ -576,13 +572,19 @@ export function FolderMemosView({
       const padY =
         (parseFloat(style.paddingTop) || 0) +
         (parseFloat(style.paddingBottom) || 0)
-      const columnEl = sheet.querySelector<HTMLElement>('.kkamji-col')
-      const columnStyle = columnEl ? getComputedStyle(columnEl) : null
-      const columnPadX = columnStyle
-        ? (parseFloat(columnStyle.paddingLeft) || 0) +
+      const columns = [...sheet.querySelectorAll<HTMLElement>('.kkamji-col')]
+      const contentWidths = columns.map((col) => {
+        const columnStyle = getComputedStyle(col)
+        return (
+          col.clientWidth -
+          (parseFloat(columnStyle.paddingLeft) || 0) -
           (parseFloat(columnStyle.paddingRight) || 0)
-        : 0
-      const width = (sheet.clientWidth - padX) / 3 - columnPadX
+        )
+      })
+      const width =
+        contentWidths.length > 0
+          ? Math.min(...contentWidths)
+          : (sheet.clientWidth - padX) / 3
       const height = sheet.clientHeight - padY
       setColumnBox((cur) =>
         Math.abs(cur.width - width) < 0.5 && Math.abs(cur.height - height) < 0.5
@@ -593,7 +595,16 @@ export function FolderMemosView({
     update()
     const observer = new ResizeObserver(update)
     observer.observe(sheet)
-    return () => observer.disconnect()
+    let cancelled = false
+    void document.fonts?.ready.then(() => {
+      if (cancelled) return
+      setFontReady(true)
+      update()
+    })
+    return () => {
+      cancelled = true
+      observer.disconnect()
+    }
   }, [notes.length, loading])
 
   useLayoutEffect(() => {
@@ -625,7 +636,7 @@ export function FolderMemosView({
     const fontSize = parseFloat(getComputedStyle(root).fontSize) || 16
     const next = packKkamjiPages(measured, columnBox.height, 0.28 * fontSize)
     setPages((cur) => (sameKkamjiPages(cur, next) ? cur : next))
-  }, [notes, columnBox, tagCatalog, folderTagId, sourceCatalog, sourceId])
+  }, [notes, columnBox, fontReady, tagCatalog, folderTagId, sourceCatalog, sourceId])
 
   useLayoutEffect(() => {
     if (!focusNoteId) return
@@ -672,26 +683,6 @@ export function FolderMemosView({
     setPage((cur) => Math.min(cur, Math.max(0, pages.length - 1)))
   }, [pages.length])
 
-  const jumpTags = useMemo(
-    () =>
-      collectContextJumpTags(
-        notes,
-        tagCatalog,
-        folderTagId ? [folderTagId] : undefined,
-      ),
-    [notes, tagCatalog, folderTagId],
-  )
-  const jumpActiveIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const index of pageIndexes) {
-      const note = notes[index]
-      if (!note) continue
-      for (const tg of resolveNoteTagChips(note, tagCatalog)) {
-        if (tg.id !== folderTagId) ids.add(tg.id)
-      }
-    }
-    return ids
-  }, [pageIndexes, notes, tagCatalog, folderTagId])
   const pageCount = Math.max(pages.length, notes.length > 0 ? 1 : 0)
   const hasPrev = page > 0
   const hasNext = page < pageCount - 1 || hasMore
@@ -768,26 +759,6 @@ export function FolderMemosView({
             <h2 className="tag-memos-flip-title">{titleLabel}</h2>
           </div>
         ) : null}
-        <MemoTagJumpBar
-          tags={jumpTags}
-          activeTagIds={jumpActiveIds}
-          onJump={(tagId) => {
-            const from = pageIndexes[pageIndexes.length - 1] ?? -1
-            const next = notes.findIndex(
-              (note, index) =>
-                index > from &&
-                resolveNoteTagChips(note, tagCatalog).some((tg) => tg.id === tagId),
-            )
-            const noteIndex =
-              next >= 0
-                ? next
-                : firstNoteIndexWithTag(notes, tagCatalog, tagId, -1)
-            const found = pages.findIndex((columns) =>
-              pageHasNote(columns, noteIndex),
-            )
-            if (found >= 0) setPage(found)
-          }}
-        />
         <div className="tag-memos-flip-stage">
           <div className="tag-memos-flip-page tag-memos-flip-page--front">
             <div className="kkamji-page">

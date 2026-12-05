@@ -4645,6 +4645,7 @@ export function HomePage() {
 
   const showHomeTagGrid = Boolean(
     (selectedTagId || selectedSourceId) &&
+      booksMemoViewMode !== 'page' &&
       !effectiveShowBrowseRail &&
       !showSearchRail &&
       !showTagViewDetail,
