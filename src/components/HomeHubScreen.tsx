@@ -1,10 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import hubBookIconUrl from '../assets/home-hub-icon-book.png'
-import hubFolderIconUrl from '../assets/home-hub-icon-folder.png'
-import hubTagIconUrl from '../assets/home-hub-icon-tag.png'
-import hubLogoUrl from '../assets/home-hub-logo.png'
-import hubWordmarkUrl from '../assets/home-hub-wordmark.png'
-import searchDoodleIconUrl from '../assets/home-search-doodle.png'
+import hubArchiveUrl from '../assets/home-hub-archive.jpg'
 import hubPinClipUrl from '../assets/home-hub-pin-clip.png'
 import { useAuth } from '../contexts/useAuth'
 import { isAppAdminUser } from '../lib/adminAccess'
@@ -17,16 +12,6 @@ type Props = {
   onOpenPins: () => void
 }
 
-const VIEW_ITEMS: {
-  id: HomeBrowseNavId
-  label: string
-  icon: string
-}[] = [
-  { id: 'links', label: '책 뷰', icon: hubBookIconUrl },
-  { id: 'books', label: '파일 뷰', icon: hubFolderIconUrl },
-  { id: 'tags', label: '태그 뷰', icon: hubTagIconUrl },
-]
-
 export function HomeHubScreen({
   onSelectView,
   onOpenAccount,
@@ -38,88 +23,68 @@ export function HomeHubScreen({
   const showAdminEntry = isAppAdminUser(user)
 
   return (
-    <div className="home-hub">
-      <div className="home-hub-brand">
+    <div className="home-hub home-hub--archive">
+      <div className="home-hub-picture">
         <img
-          src={hubLogoUrl}
-          alt="두들노트"
-          className="home-hub-logo"
-          width={400}
-          height={251}
+          src={hubArchiveUrl}
+          alt=""
+          className="home-hub-picture-img"
+          width={1024}
+          height={1024}
           decoding="async"
+          draggable={false}
         />
-        <img
-          src={hubWordmarkUrl}
-          alt="Reading journal"
-          className="home-hub-wordmark"
-          width={551}
-          height={342}
-          decoding="async"
+        <span className="home-hub-lamp home-hub-lamp--loft" aria-hidden="true" />
+        <span className="home-hub-lamp home-hub-lamp--arch" aria-hidden="true" />
+        <span className="home-hub-lamp home-hub-lamp--desk" aria-hidden="true" />
+        <span className="home-hub-lamp home-hub-lamp--study-a" aria-hidden="true" />
+        <span className="home-hub-lamp home-hub-lamp--study-b" aria-hidden="true" />
+        <button
+          type="button"
+          className="home-hub-hit home-hub-hit--books"
+          aria-label="책"
+          onClick={() => onSelectView('links')}
         />
+        <button
+          type="button"
+          className="home-hub-hit home-hub-hit--archive"
+          aria-label="폴더"
+          onClick={() => onSelectView('books')}
+        />
+        <button
+          type="button"
+          className="home-hub-hit home-hub-hit--search"
+          aria-label="검색"
+          onClick={onOpenSearch}
+        />
+        <button
+          type="button"
+          className="home-hub-hit home-hub-hit--study"
+          aria-label="태그"
+          onClick={() => onSelectView('tags')}
+        />
+        <button
+          type="button"
+          className="home-hub-hit home-hub-hit--account"
+          aria-label="나의 계정"
+          onClick={onOpenAccount}
+        />
+        <button
+          type="button"
+          className="home-hub-pin home-hub-pin--picture"
+          aria-label="고정된 메모"
+          onClick={onOpenPins}
+        >
+          <img
+            src={hubPinClipUrl}
+            alt=""
+            className="home-hub-pin-icon"
+            width={128}
+            height={128}
+            decoding="async"
+          />
+        </button>
       </div>
-      <nav className="home-hub-nav" aria-label="보기 선택">
-        <div className="home-hub-views">
-          {VIEW_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="home-hub-view-btn"
-              aria-label={item.label}
-              onClick={() => onSelectView(item.id)}
-            >
-              <img
-                src={item.icon}
-                alt=""
-                className="home-hub-view-icon"
-                width={160}
-                height={160}
-                decoding="async"
-              />
-            </button>
-          ))}
-        </div>
-        <div className="home-hub-footer">
-          <button
-            type="button"
-            className="home-hub-search"
-            aria-label="검색"
-            onClick={onOpenSearch}
-          >
-            <img
-              src={searchDoodleIconUrl}
-              alt=""
-              className="home-hub-search-icon"
-              width={56}
-              height={56}
-              decoding="async"
-            />
-          </button>
-          <div className="home-hub-account-row">
-            <button
-              type="button"
-              className="home-hub-account"
-              onClick={onOpenAccount}
-            >
-              나의 계정
-            </button>
-            <button
-              type="button"
-              className="home-hub-pin"
-              aria-label="고정된 메모"
-              onClick={onOpenPins}
-            >
-              <img
-                src={hubPinClipUrl}
-                alt=""
-                className="home-hub-pin-icon"
-                width={128}
-                height={128}
-                decoding="async"
-              />
-            </button>
-          </div>
-        </div>
-      </nav>
       {showAdminEntry ? (
         <button
           type="button"

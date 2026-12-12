@@ -10,6 +10,7 @@ import { displayTagName, normalizeTagInput } from '../lib/tagUtils'
 import { displaySourceTitle } from '../lib/sourceUtils'
 import { MemoBodyContent } from './MemoBodyContent'
 import editPencilIconUrl from '../assets/edit-pencil.png'
+import { CloseIcon } from './CloseIcon'
 
 function formatNoteWhen(iso: string) {
   try {
@@ -200,7 +201,7 @@ export function NoteViewModal({
                 aria-label="메모 보기 닫기"
                 onClick={() => onClose()}
               >
-                ×
+                <CloseIcon />
               </button>
             </div>
           </div>

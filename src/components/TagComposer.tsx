@@ -3,6 +3,7 @@ import type { TagRow } from '../lib/notesApi'
 import { displayTagName, normalizeTagInput } from '../lib/tagUtils'
 import { filterTagsByQuery } from '../lib/notesApi'
 import { cleanKyoboPasteForTagLabel } from '../lib/pasteNoteFormat'
+import { CloseIcon } from './CloseIcon'
 
 /** 한글 등 IME 조합 중에는 Enter·화살표를 앱 로직에서 무시 */
 function isImeHandling(e: React.KeyboardEvent): boolean {
@@ -240,7 +241,7 @@ export function TagComposer({ allTags, selected, onChange, hint, autoFocus = fal
               aria-label={`${t.name} 태그 제거`}
               onClick={() => removeAt(i)}
             >
-              ×
+              <CloseIcon />
             </button>
           </span>
         ))}

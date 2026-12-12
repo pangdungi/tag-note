@@ -12,6 +12,7 @@ import {
 } from '../lib/notesApi'
 import { normalizeTagInput } from '../lib/tagUtils'
 import { MemoNoteEditor } from './MemoNoteEditor'
+import { CloseIcon } from './CloseIcon'
 import { readMemoEditorBody } from '../lib/memoQuickEmojis'
 
 type SavedOptions = {
@@ -228,7 +229,7 @@ export function AddNoteModal({
             aria-label={`${modalTitle} 닫기`}
             onClick={() => onClose()}
           >
-            ×
+            <CloseIcon />
           </button>
         </div>
         <div className="edit-note-modal-scroll">

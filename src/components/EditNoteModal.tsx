@@ -18,6 +18,7 @@ import { displaySourceTitle, sourceTitleKey } from '../lib/sourceUtils'
 import { MemoNoteEditor } from './MemoNoteEditor'
 import { readMemoEditorBody } from '../lib/memoQuickEmojis'
 import pinClipUrl from '../assets/home-hub-pin-clip.png'
+import { CloseIcon } from './CloseIcon'
 import { ListPinIcon } from './ListPinIcon'
 import type { NoteContextPinKind } from '../lib/notesApi'
 
@@ -223,7 +224,7 @@ export function EditNoteModal({
               aria-label="메모 수정 닫기"
               onClick={() => onClose()}
             >
-              ×
+              <CloseIcon />
             </button>
           </div>
         </div>

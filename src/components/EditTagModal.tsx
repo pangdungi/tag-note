@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, startTransition } from 'react'
 import { ModalFooter } from './ModalFooter'
+import { CloseIcon } from './CloseIcon'
 import { ConfirmModal } from './ConfirmModal'
 import { ModalSelect } from './ModalSelect'
 import {
@@ -145,7 +146,7 @@ export function EditTagModal({
               aria-label={`${modalTitle} 닫기`}
               onClick={() => onClose()}
             >
-              ×
+              <CloseIcon />
             </button>
           </div>
           <div className="edit-note-modal-body">

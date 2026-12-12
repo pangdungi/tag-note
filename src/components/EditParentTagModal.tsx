@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, startTransition } from 'react'
 import { ModalFooter } from './ModalFooter'
+import { CloseIcon } from './CloseIcon'
+import searchGlassIconUrl from '../assets/search-glass-icon.png'
 import { ConfirmModal } from './ConfirmModal'
 import {
   deleteParentTag,
@@ -95,22 +97,14 @@ function FolderPickSection({
       </div>
       <div className="tag-manage-search-wrap edit-parent-tag-search">
         <span className="sr-only">{searchLabel}</span>
-        <svg
+        <img
+          src={searchGlassIconUrl}
+          alt=""
           className="home-search-icon"
-          xmlns="http://www.w3.org/2000/svg"
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="8" />
-          <path d="m21 21-4.3-4.3" />
-        </svg>
+          width={20}
+          height={20}
+          decoding="async"
+        />
         <input
           id={searchId}
           type="search"
@@ -290,7 +284,7 @@ export function EditParentTagModal({
               aria-label="폴더 수정 닫기"
               onClick={() => onClose()}
             >
-              ×
+              <CloseIcon />
             </button>
           </div>
           <div className="edit-note-modal-body edit-parent-tag-body">

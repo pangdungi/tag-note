@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useState, startTransition } from 'react'
 import { ModalFooter } from './ModalFooter'
+import { CloseIcon } from './CloseIcon'
+import searchGlassIconUrl from '../assets/search-glass-icon.png'
 import {
   createParentTag,
   filterTagsByMainSearch,
@@ -128,7 +130,7 @@ export function AddParentTagModal({
             aria-label="메인태그 추가 닫기"
             onClick={() => onClose()}
           >
-            ×
+            <CloseIcon />
           </button>
         </div>
 
@@ -175,22 +177,14 @@ export function AddParentTagModal({
                   <label className="sr-only" htmlFor={searchId}>
                     메인태그로 지정할 태그 검색
                   </label>
-                  <svg
+                  <img
+                    src={searchGlassIconUrl}
+                    alt=""
                     className="home-search-icon"
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="20"
-                    height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="11" cy="11" r="8" />
-                    <path d="m21 21-4.3-4.3" />
-                  </svg>
+                    width={20}
+                    height={20}
+                    decoding="async"
+                  />
                   <input
                     id={searchId}
                     type="search"

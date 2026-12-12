@@ -51,6 +51,18 @@ export function SourceCoverPreview({
 
   return (
     <div className="links-shelf-cover-block">
+      {onEdit && !opening ? (
+        <button
+          type="button"
+          className="links-shelf-cover-edit"
+          onClick={(event) => {
+            event.stopPropagation()
+            onEdit()
+          }}
+        >
+          책 수정
+        </button>
+      ) : null}
       <div
         className={`links-shelf-cover-hinge${
           opening ? ' links-shelf-cover-hinge--opening' : ''
@@ -93,18 +105,6 @@ export function SourceCoverPreview({
           )}
         </button>
       </div>
-      {onEdit && !opening ? (
-        <button
-          type="button"
-          className="links-shelf-cover-edit"
-          onClick={(event) => {
-            event.stopPropagation()
-            onEdit()
-          }}
-        >
-          책 수정
-        </button>
-      ) : null}
     </div>
   )
 }

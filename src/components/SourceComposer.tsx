@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { SourceRow } from '../lib/notesApi'
 import { filterSourcesByQuery } from '../lib/notesApi'
 import { displaySourceTitle, normalizeSourceTitle, sourceTitleKey } from '../lib/sourceUtils'
+import { CloseIcon } from './CloseIcon'
 
 function isImeHandling(e: React.KeyboardEvent): boolean {
   const ne = e.nativeEvent
@@ -172,7 +173,7 @@ export function SourceComposer({
                 inputRef.current?.focus()
               }}
             >
-              ×
+              <CloseIcon />
             </button>
           ) : null}
           {open && draft.trim() && suggestions.length > 0 ? (

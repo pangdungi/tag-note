@@ -51,13 +51,21 @@ export function yes24CoverImageUrl(goodsNo: string | number): string {
   return `https://image.yes24.com/goods/${goodsNo}/XL`
 }
 
+/** 예스24 작은 규격(S/M/L)은 화면에서 키우면 흐려지므로 XL로 맞춘다 */
+function preferYes24XlCover(url: string): string {
+  return url.replace(
+    /^(https?:\/\/image\.yes24\.com\/goods\/\d+)\/(?:S|M|L)(?=$|[?#])/i,
+    '$1/XL',
+  )
+}
+
 /** DB 표지 URL → 없으면 yes24_goods_no로 표지 URL 생성 */
 export function resolveSourceCoverUrl(source: {
   cover_image_url?: string | null
   yes24_goods_no?: string | null
 }): string | null {
   const direct = source.cover_image_url?.trim()
-  if (direct) return direct
+  if (direct) return preferYes24XlCover(direct)
   const goodsNo = source.yes24_goods_no?.trim()
   if (goodsNo) return yes24CoverImageUrl(goodsNo)
   return null

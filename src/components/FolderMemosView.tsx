@@ -38,27 +38,31 @@ type KkamjiSlice = {
   offset: number
   height: number
   tail: boolean
+  /** 이 칸 안에 메모 사이 빈 줄을 둔다. 칸 바닥에 넘치면 그리지 않는다. */
+  gapAfter?: boolean
 }
 
-type KkamjiPage = [KkamjiSlice[], KkamjiSlice[], KkamjiSlice[]]
+type KkamjiPage = KkamjiSlice[][]
 
-function emptyKkamjiPage(): KkamjiPage {
-  return [[], [], []]
+function emptyKkamjiPage(columnCount = 3): KkamjiPage {
+  return Array.from({ length: columnCount }, () => [])
 }
 
 function sliceKey(slice: KkamjiSlice) {
-  return `${slice.index}:${Math.round(slice.offset)}:${Math.round(slice.height)}:${slice.tail ? 1 : 0}`
+  return `${slice.index}:${Math.round(slice.offset)}:${Math.round(slice.height)}:${slice.tail ? 1 : 0}:${slice.gapAfter ? 1 : 0}`
 }
 
 function sameKkamjiPages(a: KkamjiPage[], b: KkamjiPage[]) {
   return (
     a.length === b.length &&
-    a.every((page, index) =>
-      page.every(
+    a.every((page, index) => {
+      const other = b[index]
+      if (!other || page.length !== other.length) return false
+      return page.every(
         (column, columnIndex) =>
-          column.map(sliceKey).join() === b[index]?.[columnIndex]?.map(sliceKey).join(),
-      ),
-    )
+          column.map(sliceKey).join() === other[columnIndex].map(sliceKey).join(),
+      )
+    })
   )
 }
 
@@ -68,8 +72,10 @@ function pageHasNote(page: KkamjiPage, noteIndex: number) {
 
 type KkamjiMeasure = {
   height: number
-  /** 글자가 잘리지 않는 경계. 줄 시작·줄 끝·메모 끝. */
+  /** 글자가 잘리지 않는 경계. 줄 시작·메모 끝. */
   cuts: number[]
+  /** 줄 상자. 칸 끝 창은 여기 바닥까지 포함해야 글자가 가로로 잘리지 않는다. */
+  lines: { top: number; bottom: number }[]
 }
 
 /** 창 끝이 글자 줄 한가운데로 들어가지 않게, 줄 경계까지만 자른다. */
@@ -134,57 +140,70 @@ function measureKkamjiBlock(el: HTMLElement): KkamjiMeasure {
   const bands: { top: number; bottom: number }[] = []
   for (const span of spans) {
     const last = bands[bands.length - 1]
-    if (last && span.top <= last.bottom + 0.75) last.bottom = Math.max(last.bottom, span.bottom)
+    const sameLine =
+      last !== undefined &&
+      span.top <= last.top + Math.max(2, (last.bottom - last.top) * 0.45)
+    if (last && sameLine) last.bottom = Math.max(last.bottom, span.bottom)
     else bands.push({ ...span })
   }
   const cuts = new Set<number>([height])
   const addCut = (value: number) => {
     if (value > 0.5 && value < height - 0.5) cuts.add(Math.round(value * 64) / 64)
   }
+  const lines: { top: number; bottom: number }[] = []
   if (bands.length === 0) {
     addCut(textTop)
-    addCut(textBottom)
     if (line > 0) {
-      for (let y = textTop + line; y < textBottom - 0.5; y += line) addCut(y)
+      for (let y = textTop + line; y < textBottom - 0.5; y += line) {
+        addCut(y)
+        lines.push({ top: y - line, bottom: y })
+      }
     }
   } else {
     for (const band of bands) {
       addCut(band.top)
-      addCut(band.bottom)
+      lines.push({ top: band.top, bottom: band.bottom })
     }
   }
-  return { height, cuts: [...cuts].sort((a, b) => a - b) }
+  return { height, cuts: [...cuts].sort((a, b) => a - b), lines }
 }
 
-/** 한 장(세로 3칸) 안에 메모를 넣는다. 칸이 끝나면 글은 줄 단위로 다음 칸에 이어지고, 장을 넘길 메모는 통째로 다음 장에 둔다. */
+/** 이 조각에 들어간 마지막 줄의 잉크 바닥. 다음 줄 시작보다 아래면 그 바닥까지 창을 연다. */
+function inkEnd(box: KkamjiMeasure, start: number, end: number) {
+  let bottom = end
+  for (const line of box.lines) {
+    if (line.top >= end - 0.5) break
+    if (line.bottom > start + 0.5) bottom = Math.max(bottom, line.bottom)
+  }
+  return Math.min(box.height, bottom)
+}
+
+/** 한 장에 메모를 이어서 넣는다. 세로는 3칸, 가로는 4칸. 칸이 차면 다음 줄부터 옆 칸, 장이 차면 다음 장으로 이어진다. */
 function packKkamjiPages(
   blocks: KkamjiMeasure[],
   columnHeight: number,
   gap: number,
+  columnCount = 3,
 ): KkamjiPage[] {
-  const limit = Math.max(0, columnHeight - 28)
+  const limit = Math.max(0, columnHeight)
   if (limit <= 0 || blocks.length === 0) {
-    return [
-      [
-        blocks.map((_, index) => ({
-          index,
-          offset: 0,
-          height: 0,
-          tail: true,
-        })),
-        [],
-        [],
-      ],
-    ]
+    const page = emptyKkamjiPage(columnCount)
+    page[0] = blocks.map((_, index) => ({
+      index,
+      offset: 0,
+      height: 0,
+      tail: true,
+    }))
+    return [page]
   }
 
   const pages: KkamjiPage[] = []
-  let columns = emptyKkamjiPage()
+  let columns = emptyKkamjiPage(columnCount)
   let column = 0
   let used = 0
 
   const fresh = () => {
-    columns = emptyKkamjiPage()
+    columns = emptyKkamjiPage(columnCount)
     column = 0
     used = 0
   }
@@ -199,7 +218,7 @@ function packKkamjiPages(
   const pour = (index: number, box: KkamjiMeasure, placed: number) => {
     let done = placed
     let guard = 0
-    while (done < box.height - 0.5 && column < 3 && guard < 8) {
+    while (done < box.height - 0.5 && column < columnCount && guard < 12) {
       guard += 1
       const room = limit - used
       if (room <= 0.5) {
@@ -209,23 +228,40 @@ function packKkamjiPages(
       let take = lineSnapTake(done, Math.min(room, box.height - done), box)
       if (take <= 0.5) {
         const nextCut = box.cuts.find((cut) => cut > done + 0.5)
-        if (
-          nextCut !== undefined &&
-          nextCut - done > limit + 0.5 &&
-          room >= limit - 0.5
-        ) {
+        const lineH = nextCut !== undefined ? nextCut - done : box.height - done
+        if (lineH > limit + 0.5 && room >= limit - 0.5) {
           take = Math.min(room, box.height - done)
         } else {
           nextColumn()
           continue
         }
       }
-      const snappedEnd = Math.min(box.height, done + take)
-      const sliceHeight = snappedEnd - done
+      let snappedEnd = Math.min(box.height, done + take)
+      let visualEnd = inkEnd(box, done, snappedEnd)
+      if (visualEnd - done > room + 0.5) {
+        const overflow = visualEnd - (done + room)
+        const shorter = lineSnapTake(
+          done,
+          Math.max(0, snappedEnd - done - overflow - 0.5),
+          box,
+        )
+        if (shorter <= 0.5) {
+          nextColumn()
+          continue
+        }
+        snappedEnd = Math.min(box.height, done + shorter)
+        visualEnd = inkEnd(box, done, snappedEnd)
+        if (visualEnd - done > room + 0.5) {
+          nextColumn()
+          continue
+        }
+      }
+      const sliceHeight = visualEnd - done
       if (sliceHeight <= 0.5) {
         nextColumn()
         continue
       }
+      const bleed = done > 0 ? 2 : 0
       columns[column].push({
         index,
         offset: done,
@@ -233,46 +269,48 @@ function packKkamjiPages(
         tail: snappedEnd >= box.height - 0.5,
       })
       done = snappedEnd
-      used += sliceHeight
+      used += sliceHeight + bleed
     }
     return done
   }
 
   blocks.forEach((box, index) => {
     const height = Math.max(box.height, 1)
-    const fitsOnFreshPage = height <= limit * 3 + 0.5
-    const occupied = columns.some((items) => items.length > 0)
-    if (occupied && fitsOnFreshPage) {
-      const saved = { columns, column, used }
-      const trialColumns = columns.map((items) => items.slice()) as KkamjiPage
-      columns = trialColumns
-      const finished = pour(-1, { ...box, height }, 0)
-      columns = saved.columns
-      column = saved.column
-      used = saved.used
-      if (finished < height - 0.5) commit()
-    }
-
     let placed = 0
     let guard = 0
     while (placed < height - 0.5 && guard < 12) {
       guard += 1
-      if (column >= 3) commit()
+      if (column >= columnCount) commit()
       const next = pour(index, { ...box, height }, placed)
       if (next <= placed + 0.5) {
         commit()
         continue
       }
       placed = next
-      if (placed < height - 0.5 && column >= 3) commit()
+      if (placed < height - 0.5 && column >= columnCount) commit()
     }
-    if (gap > 0 && column < 3) {
+    if (gap > 0 && column < columnCount) {
+      const col = columns[column]
+      const last = col[col.length - 1]
       if (limit - used + 0.5 < gap) nextColumn()
-      else used += gap
+      else if (last && last.index === index && last.tail) {
+        used += gap
+        last.gapAfter = true
+      }
     }
   })
   commit()
-  return pages.length > 0 ? pages : [emptyKkamjiPage()]
+  return pages.length > 0 ? pages : [emptyKkamjiPage(columnCount)]
+}
+
+/** 깜지 화면용. 저장 본문은 그대로 두고, 메모 안 줄바꿈만 없앤다. */
+function kkamjiDisplayBody(body: string): string {
+  return body
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ *\n+ */g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim()
 }
 
 function KkamjiMemo({
@@ -301,7 +339,7 @@ function KkamjiMemo({
   const openNote = useOpenOnTap(() => {
     if (!measure && onEdit && !loading) onEdit(note)
   })
-  const body = note.body?.trim() ?? ''
+  const body = kkamjiDisplayBody(note.body ?? '')
   const canEdit = Boolean(onEdit) && !loading && !measure
   const tags = resolveNoteTagChips(note, tagCatalog).filter(
     (tg) => tg.id !== folderTagId && displayTagName(tg.name),
@@ -547,6 +585,16 @@ export function FolderMemosView({
     () => document.fonts?.status === 'loaded',
   )
   const sheetRef = useRef<HTMLDivElement>(null)
+  const fitRef = useRef<HTMLDivElement>(null)
+  const [orientLand, setOrientLand] = useState(
+    () => window.innerWidth > window.innerHeight,
+  )
+  const [paper, setPaper] = useState({
+    scale: 1,
+    land: false,
+    w: '210mm',
+    h: '297mm',
+  })
   const measureRef = useRef<HTMLDivElement>(null)
   const touchStart = useRef<{ x: number; y: number } | null>(null)
   const skipEditClick = useRef(false)
@@ -560,6 +608,62 @@ export function FolderMemosView({
     seededOpenKey.current = openKey
     setPage(0)
   }, [openKey])
+
+  useLayoutEffect(() => {
+    const update = () => {
+      const width = window.visualViewport?.width ?? window.innerWidth
+      const height = window.visualViewport?.height ?? window.innerHeight
+      setOrientLand(width > height)
+    }
+    update()
+    window.addEventListener('resize', update)
+    window.addEventListener('orientationchange', update)
+    window.visualViewport?.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('orientationchange', update)
+      window.visualViewport?.removeEventListener('resize', update)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const fit = fitRef.current
+    if (!fit) return
+    const update = () => {
+      const style = getComputedStyle(fit)
+      const padX =
+        (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0)
+      const padY =
+        (parseFloat(style.paddingTop) || 0) +
+        (parseFloat(style.paddingBottom) || 0)
+      const availW = fit.clientWidth - padX - 4
+      const availH = fit.clientHeight - padY - 4
+      if (availW <= 0 || availH <= 0) return
+      const mm = 96 / 25.4
+      const wMm = orientLand ? 297 : 210
+      const hMm = orientLand ? 210 : 297
+      const next = {
+        land: orientLand,
+        scale: Math.min(availW / (wMm * mm), availH / (hMm * mm)),
+        w: `${wMm}mm`,
+        h: `${hMm}mm`,
+      }
+      if (!Number.isFinite(next.scale) || next.scale <= 0) return
+      setPaper((cur) =>
+        cur.land === next.land &&
+        cur.w === next.w &&
+        cur.h === next.h &&
+        Math.abs(cur.scale - next.scale) < 0.002
+          ? cur
+          : next,
+      )
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(fit)
+    return () => observer.disconnect()
+  }, [orientLand])
 
   useLayoutEffect(() => {
     const sheet = sheetRef.current
@@ -584,8 +688,11 @@ export function FolderMemosView({
       const width =
         contentWidths.length > 0
           ? Math.min(...contentWidths)
-          : (sheet.clientWidth - padX) / 3
-      const height = sheet.clientHeight - padY
+          : (sheet.clientWidth - padX) / (orientLand ? 4 : 3)
+      const colPadBottom = columns[0]
+        ? parseFloat(getComputedStyle(columns[0]).paddingBottom) || 0
+        : 0
+      const height = sheet.clientHeight - padY - colPadBottom
       setColumnBox((cur) =>
         Math.abs(cur.width - width) < 0.5 && Math.abs(cur.height - height) < 0.5
           ? cur
@@ -605,26 +712,21 @@ export function FolderMemosView({
       cancelled = true
       observer.disconnect()
     }
-  }, [notes.length, loading])
+  }, [notes.length, loading, orientLand])
 
   useLayoutEffect(() => {
     const root = measureRef.current
     if (!root || columnBox.height <= 0 || notes.length === 0) {
-      const fallback: KkamjiPage[] =
-        notes.length === 0
-          ? [emptyKkamjiPage()]
-          : [
-              [
-                notes.map((_, index) => ({
-                  index,
-                  offset: 0,
-                  height: 0,
-                  tail: true,
-                })),
-                [],
-                [],
-              ],
-            ]
+      const columnCount = orientLand ? 4 : 3
+      const fallback: KkamjiPage[] = [emptyKkamjiPage(columnCount)]
+      if (notes.length > 0) {
+        fallback[0][0] = notes.map((_, index) => ({
+          index,
+          offset: 0,
+          height: 0,
+          tail: true,
+        }))
+      }
       setPages((cur) => (sameKkamjiPages(cur, fallback) ? cur : fallback))
       return
     }
@@ -633,10 +735,15 @@ export function FolderMemosView({
     ]
     if (blocks.length !== notes.length) return
     const measured = blocks.map((el) => measureKkamjiBlock(el))
-    const fontSize = parseFloat(getComputedStyle(root).fontSize) || 16
-    const next = packKkamjiPages(measured, columnBox.height, 0.28 * fontSize)
+    const tagGap = (11 * 1.2 * 96) / 72
+    const next = packKkamjiPages(
+      measured,
+      columnBox.height,
+      tagGap,
+      orientLand ? 4 : 3,
+    )
     setPages((cur) => (sameKkamjiPages(cur, next) ? cur : next))
-  }, [notes, columnBox, fontReady, tagCatalog, folderTagId, sourceCatalog, sourceId])
+  }, [notes, columnBox, fontReady, tagCatalog, folderTagId, sourceCatalog, sourceId, orientLand])
 
   useLayoutEffect(() => {
     if (!focusNoteId) return
@@ -760,14 +867,49 @@ export function FolderMemosView({
           </div>
         ) : null}
         <div className="tag-memos-flip-stage">
-          <div className="tag-memos-flip-page tag-memos-flip-page--front">
-            <div className="kkamji-page">
+          <div
+            className="tag-memos-flip-page tag-memos-flip-page--front"
+            ref={fitRef}
+          >
+            <div
+              className="kkamji-slot"
+              style={{
+                width: `calc(${paper.w} * ${paper.scale})`,
+                height: `calc(${paper.h} * ${paper.scale})`,
+              }}
+            >
+            <div
+              className={`kkamji-scale${paper.land ? ' kkamji-scale--land' : ''}`}
+              style={{
+                width: paper.w,
+                height: paper.h,
+                transform: `scale(${paper.scale})`,
+              }}
+            >
+            <div
+              className={`kkamji-page${paper.land ? ' kkamji-page--land' : ''}`}
+              style={{ width: paper.w, height: paper.h }}
+            >
               <div
                 ref={sheetRef}
                 className={`kkamji-sheet${
                   notes.length === 0 ? ' kkamji-sheet--empty' : ''
-                }`}
+                }${orientLand ? ' kkamji-sheet--land' : ''}`}
+                style={{
+                  gridTemplateColumns: `repeat(${orientLand ? 4 : 3}, minmax(0, 1fr))`,
+                }}
               >
+                {notes.length > 0
+                  ? Array.from({ length: orientLand ? 3 : 2 }, (_, index) => (
+                      <span
+                        key={index}
+                        className="kkamji-rule"
+                        style={{
+                          left: `calc(4pt + (100% - 8pt) * ${index + 1} / ${orientLand ? 4 : 3})`,
+                        }}
+                      />
+                    ))
+                  : null}
                 {loading && notes.length === 0 ? (
                   <p className="tag-memos-flip-empty">불러오는 중…</p>
                 ) : notes.length === 0 ? (
@@ -791,18 +933,29 @@ export function FolderMemosView({
                             onSourceFilter={onSourceFilter}
                           />
                         )
-                        if (slice.height <= 0) return <div key={item.id}>{memo}</div>
-                        return (
-                          <div
-                            key={`${item.id}-${Math.round(slice.offset)}`}
-                            className={`kkamji-memo-window${
-                              slice.offset > 0 ? ' kkamji-memo-window--cont' : ''
-                            }${slice.tail ? ' kkamji-memo-window--tail' : ''}`}
-                            style={{ height: slice.height }}
-                          >
-                            <div style={{ marginTop: slice.offset ? -slice.offset : 0 }}>
+                        if (slice.height <= 0) {
+                          return (
+                            <div key={item.id}>
                               {memo}
+                              <div className="kkamji-memo-gap" />
                             </div>
+                          )
+                        }
+                        const bleed = slice.offset > 0 ? 2 : 0
+                        const top = Math.max(0, slice.offset - bleed)
+                        return (
+                          <div key={`${item.id}-${Math.round(slice.offset)}`}>
+                            <div
+                              className={`kkamji-memo-window${
+                                slice.offset > 0 ? ' kkamji-memo-window--cont' : ''
+                              }${slice.tail ? ' kkamji-memo-window--tail' : ''}`}
+                              style={{ height: slice.height + (slice.offset - top) }}
+                            >
+                              <div style={{ marginTop: top ? -top : 0 }}>
+                                {memo}
+                              </div>
+                            </div>
+                            {slice.gapAfter ? <div className="kkamji-memo-gap" /> : null}
                           </div>
                         )
                       })}
@@ -810,6 +963,8 @@ export function FolderMemosView({
                   ))
                 )}
               </div>
+            </div>
+            </div>
             </div>
           </div>
         </div>
@@ -832,7 +987,12 @@ export function FolderMemosView({
           ))}
         </div>
         {showNav ? (
-          <div className="tag-memos-flip-nav">
+          <div
+            className="tag-memos-flip-nav kkamji-flip-nav"
+            style={{
+              width: `min(100%, calc(${paper.w} * ${paper.scale}))`,
+            }}
+          >
             <button
               type="button"
               className="tag-memos-flip-nav-btn"

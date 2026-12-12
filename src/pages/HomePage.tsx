@@ -156,7 +156,12 @@ import {
 import { isSupabaseConfigured } from '../lib/supabase'
 import { AccountModal } from '../components/AccountModal'
 import tagIconUrl from '../assets/tag-icon.png'
-import searchDoodleIconUrl from '../assets/home-search-doodle.png'
+import searchGlassIconUrl from '../assets/search-glass-icon.png'
+import bookAddIconUrl from '../assets/book-add-icon.png'
+import noteAddIconUrl from '../assets/note-add-icon.png'
+import homeMenuIconUrl from '../assets/home-menu-icon.png'
+import folderDockIconUrl from '../assets/home-hub-icon-folder.png'
+import backIconUrl from '../assets/back-icon.png'
 
 import userCircleIconUrl from '../assets/user-circle-icon.png'
 
@@ -1114,7 +1119,7 @@ function HomeInlineSearchField({
     <div className="home-header-search-field">
       <div className="home-search-wrap home-search-wrap--header">
         <img
-          src={searchDoodleIconUrl}
+          src={searchGlassIconUrl}
           alt=""
           className="home-search-icon"
           width={20}
@@ -1158,11 +1163,6 @@ function HomeQuickActionButtons({
   hideAddButton = false,
   showFolderListAdds = false,
 }: HomeQuickActionButtonsProps) {
-  const addLabel = showAddBookCompose
-    ? '책 추가'
-    : showAddParentTagCompose
-      ? '폴더 추가'
-      : '노트 추가'
   return (
     <>
       {showRailSettings ? (
@@ -1187,7 +1187,7 @@ function HomeQuickActionButtons({
       {showSearch ? (
       <button
         type="button"
-        className="btn btn--icon home-search-toggle-btn"
+        className="btn btn--icon home-search-toggle-btn home-shelf-glass-btn"
         aria-label={searchActive ? '검색 닫기' : '검색 열기'}
         title={searchActive ? '검색 닫기' : '검색'}
         disabled={!canUseCompose}
@@ -1197,11 +1197,11 @@ function HomeQuickActionButtons({
         }}
       >
         <img
-          src={searchDoodleIconUrl}
+          src={searchGlassIconUrl}
           alt=""
           className="btn--icon-img"
-          width={20}
-          height={20}
+          width={22}
+          height={22}
           decoding="async"
         />
       </button>
@@ -1231,26 +1231,52 @@ function HomeQuickActionButtons({
             메모 추가
           </button>
         </>
+      ) : showAddBookCompose ? (
+      <button
+        type="button"
+        className="home-add-text-btn home-shelf-glass-btn"
+        disabled={!canUseCompose}
+        aria-label="책 추가"
+        title="책 추가"
+        onClick={onAddBook}
+      >
+        <img
+          src={bookAddIconUrl}
+          alt=""
+          className="btn--icon-img"
+          width={22}
+          height={22}
+          decoding="async"
+        />
+      </button>
+      ) : showAddParentTagCompose ? (
+      <button
+        type="button"
+        className="home-add-text-btn"
+        disabled={!canUseCompose}
+        aria-label="폴더 추가"
+        title="폴더 추가"
+        onClick={onAddParentTag}
+      >
+        폴더 추가
+      </button>
       ) : (
       <button
         type="button"
-        className={`home-add-text-btn${
-          !showAddBookCompose && !showAddParentTagCompose && addNoteOpen
-            ? ' home-add-text-btn--active'
-            : ''
-        }`}
+        className="home-add-text-btn home-shelf-glass-btn"
         disabled={!canUseCompose}
-        aria-label={addLabel}
-        title={addLabel}
-        onClick={
-          showAddBookCompose
-            ? onAddBook
-            : showAddParentTagCompose
-              ? onAddParentTag
-              : onToggleAddNote
-        }
+        aria-label="노트 추가"
+        title="노트 추가"
+        onClick={onToggleAddNote}
       >
-        {addLabel}
+        <img
+          src={noteAddIconUrl}
+          alt=""
+          className="btn--icon-img"
+          width={22}
+          height={22}
+          decoding="async"
+        />
       </button>
       )}
       {mobileBrowseFab}
@@ -4697,6 +4723,16 @@ export function HomePage() {
   const showAddBookCompose =
     homeBrowseNav === 'links' && !hasActiveSearch && !selectedSourceId
 
+  /** 책장 — 메뉴·검색·책 추가를 항상 보이는 하단 막대에 둠 */
+  const showShelfDock =
+    homeBrowseNav === 'links' && !selectedSourceId && !showBootstrap
+
+  /** 책장 검색 — 책 정보 칸 자리에 검색창을 둠 */
+  const shelfSearchOpen = showShelfDock && (searchOpen || hasActiveSearch)
+
+  /** 폴더 목록 — 메뉴·검색·폴더 추가·메모 추가를 같은 하단 막대에 둠 */
+  const showFolderDock = showFolderListSearch
+
   const selectedOpenSpineId = useMemo(() => {
     if (homeBrowseNav === 'books') return booksRailExpandedParentId
     if (homeBrowseNav === 'tags') return selectedTagId
@@ -5167,9 +5203,23 @@ export function HomePage() {
         {!showBootstrap ? (
           <header className="home-top-chrome">
             <div className="home-top-chrome-start">
+              {showShelfDock || showFolderDock ? null : (
               <button
                 type="button"
-                className="home-hub-back"
+                className={
+                  homeBrowseNav === 'links' ||
+                  (homeBrowseNav === 'books' && booksRailExpandedParentId) ||
+                  (homeBrowseNav === 'tags' && tagViewDrillDown)
+                    ? 'home-hub-back home-shelf-glass-btn'
+                    : 'home-hub-back'
+                }
+                aria-label={
+                  (homeBrowseNav === 'books' && booksRailExpandedParentId) ||
+                  (homeBrowseNav === 'links' && selectedSourceId) ||
+                  (homeBrowseNav === 'tags' && tagViewDrillDown)
+                    ? '뒤로'
+                    : '메뉴'
+                }
                 onClick={() => {
                   if (
                     homeBrowseNav === 'books' &&
@@ -5191,48 +5241,42 @@ export function HomePage() {
               >
                 {(homeBrowseNav === 'books' && booksRailExpandedParentId) ||
                 (homeBrowseNav === 'links' && selectedSourceId) ||
-                (homeBrowseNav === 'tags' && tagViewDrillDown)
-                  ? '뒤로'
-                  : '메뉴'}
+                (homeBrowseNav === 'tags' && tagViewDrillDown) ? (
+                  <img
+                    src={backIconUrl}
+                    alt=""
+                    className="btn--icon-img"
+                    width={22}
+                    height={22}
+                    decoding="async"
+                  />
+                ) : homeBrowseNav === 'links' ? (
+                  <img
+                    src={homeMenuIconUrl}
+                    alt=""
+                    className="btn--icon-img"
+                    width={22}
+                    height={22}
+                    decoding="async"
+                  />
+                ) : (
+                  '메뉴'
+                )}
               </button>
-              {showFolderListSearch ? (
+              )}
+              {showFolderListSearch && folderListSearchOpen ? (
                 <div className="home-folder-list-search">
-                  <button
-                    type="button"
-                    className="btn btn--icon home-search-toggle-btn"
-                    aria-label={
-                      folderListSearchOpen ? '폴더 검색 닫기' : '폴더 검색 열기'
-                    }
-                    title={folderListSearchOpen ? '검색 닫기' : '검색'}
-                    onClick={() => {
-                      setFolderListSearchOpen((open) => {
-                        if (open) setFolderListQuery('')
-                        return !open
-                      })
-                    }}
-                  >
-                    <img
-                      src={searchDoodleIconUrl}
-                      alt=""
-                      className="btn--icon-img"
-                      width={20}
-                      height={20}
-                      decoding="async"
-                    />
-                  </button>
-                  {folderListSearchOpen ? (
-                    <input
-                      ref={folderListSearchRef}
-                      type="search"
-                      className="home-folder-list-search-input"
-                      value={folderListQuery}
-                      onChange={(e) => setFolderListQuery(e.target.value)}
-                      placeholder="폴더 이름"
-                      autoComplete="off"
-                      spellCheck={false}
-                      aria-label="폴더 이름 검색"
-                    />
-                  ) : null}
+                  <input
+                    ref={folderListSearchRef}
+                    type="search"
+                    className="home-folder-list-search-input"
+                    value={folderListQuery}
+                    onChange={(e) => setFolderListQuery(e.target.value)}
+                    placeholder="폴더 이름"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="폴더 이름 검색"
+                  />
                 </div>
               ) : null}
             </div>
@@ -5264,6 +5308,7 @@ export function HomePage() {
               </div>
             ) : null}
             <div className="home-top-chrome-end">
+              {showShelfDock || showFolderDock ? null : (
               <HomeQuickActionButtons
                 canUseCompose={canUseCompose}
                 addNoteOpen={addNoteOpen}
@@ -5286,8 +5331,139 @@ export function HomePage() {
                 hideAddButton={showFolderListSearch && folderListSearchOpen}
                 showFolderListAdds={showFolderListAdds}
               />
+              )}
             </div>
           </header>
+        ) : null}
+
+        {showShelfDock ? (
+          <div className="shelf-dock" role="toolbar" aria-label="책장">
+            <button
+              type="button"
+              className="shelf-dock-btn"
+              aria-label="메뉴"
+              title="메뉴"
+              onClick={() => returnToHomeHub()}
+            >
+              <img
+                src={homeMenuIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className={`shelf-dock-btn${
+                searchOpen || hasActiveSearch ? ' shelf-dock-btn--active' : ''
+              }`}
+              aria-label={searchOpen || hasActiveSearch ? '검색 닫기' : '검색 열기'}
+              title={searchOpen || hasActiveSearch ? '검색 닫기' : '검색'}
+              disabled={!canUseCompose}
+              onClick={() => toggleSearch()}
+            >
+              <img
+                src={searchGlassIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className="shelf-dock-btn"
+              aria-label="책 추가"
+              title="책 추가"
+              disabled={!canUseCompose}
+              onClick={() => setAddBookModalOpen(true)}
+            >
+              <img
+                src={bookAddIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+          </div>
+        ) : null}
+
+        {showFolderDock ? (
+          <div className="shelf-dock" role="toolbar" aria-label="폴더">
+            <button
+              type="button"
+              className="shelf-dock-btn"
+              aria-label="메뉴"
+              title="메뉴"
+              onClick={() => returnToHomeHub()}
+            >
+              <img
+                src={homeMenuIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className={`shelf-dock-btn${
+                folderListSearchOpen ? ' shelf-dock-btn--active' : ''
+              }`}
+              aria-label={folderListSearchOpen ? '검색 닫기' : '검색 열기'}
+              title={folderListSearchOpen ? '검색 닫기' : '검색'}
+              onClick={() => {
+                setFolderListSearchOpen((open) => {
+                  if (open) setFolderListQuery('')
+                  return !open
+                })
+              }}
+            >
+              <img
+                src={searchGlassIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className="shelf-dock-btn"
+              aria-label="폴더 추가"
+              title="폴더 추가"
+              disabled={!canUseCompose}
+              onClick={() => openAddParentTag()}
+            >
+              <img
+                src={folderDockIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className={`shelf-dock-btn${
+                addNoteOpen ? ' shelf-dock-btn--active' : ''
+              }`}
+              aria-label="메모 추가"
+              title="메모 추가"
+              disabled={!canUseCompose}
+              onClick={() => toggleAddNote()}
+            >
+              <img
+                src={noteAddIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+          </div>
         ) : null}
 
         {showBooksMemoViewTabs &&
@@ -5299,7 +5475,7 @@ export function HomePage() {
           </h2>
         ) : null}
 
-        {!showBootstrap && showHomeTopTagSearch ? (
+        {!showBootstrap && showHomeTopTagSearch && !shelfSearchOpen ? (
           <>
             <header
             className={[
@@ -5648,6 +5824,10 @@ export function HomePage() {
               }${
                 homeBrowseNav === 'books' ? ' parent-tag-rail-section--books-view' : ''
               }${
+                homeBrowseNav === 'books' && !booksRailExpandedParentId
+                  ? ' parent-tag-rail-section--folder-shelf'
+                  : ''
+              }${
                 homeBrowseNav === 'links' ? ' parent-tag-rail-section--links-view' : ''
               }${
                 homeBrowseNav === 'links' && !selectedSourceId
@@ -5812,9 +5992,20 @@ export function HomePage() {
                 )
               ) : homeBrowseNav === 'links' ? (
                   <>
+                    {shelfSearchOpen ? (
+                      <div className="links-shelf-search">
+                        <HomeInlineSearchField
+                          inputRef={searchInputRef}
+                          value={tagSearch}
+                          onChange={handleSearchChange}
+                          placeholder="책 이름 검색"
+                          ariaLabel="책 이름 검색"
+                        />
+                      </div>
+                    ) : null}
                     {linksViewMode === 'all' ? (
                       <div className="links-all-stage">
-                        {linksAllHoverSource ? (
+                        {linksAllHoverSource && !shelfSearchOpen ? (
                           <LinksAllHoverCard source={linksAllHoverSource} />
                         ) : null}
                       <div

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AddParentTagModal } from './AddParentTagModal'
+import { CloseIcon } from './CloseIcon'
+import searchGlassIconUrl from '../assets/search-glass-icon.png'
 import { AssignTagsToParentModal } from './AssignTagsToParentModal'
 import { EditTagModal } from './EditTagModal'
 import {
@@ -176,7 +178,7 @@ export function TagManageModal({
                 aria-label="태그 관리 닫기"
                 onClick={() => closeModal()}
               >
-                ×
+                <CloseIcon />
               </button>
             </div>
 
@@ -193,22 +195,14 @@ export function TagManageModal({
 
             <div className="tag-manage-search-wrap">
               <span className="sr-only">태그 목록 검색</span>
-              <svg
+              <img
+                src={searchGlassIconUrl}
+                alt=""
                 className="home-search-icon"
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
+                width={20}
+                height={20}
+                decoding="async"
+              />
               <input
                 type="search"
                 className="tag-manage-search-input"

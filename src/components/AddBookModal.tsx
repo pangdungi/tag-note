@@ -7,6 +7,7 @@ import {
   startTransition,
   type FormEvent,
 } from 'react'
+import { CloseIcon } from './CloseIcon'
 import {
   applyBookCatalogToSource,
   createBookSource,
@@ -305,7 +306,7 @@ export function AddBookModal({
             aria-label="책 추가 닫기"
             onClick={() => onClose()}
           >
-            ×
+            <CloseIcon />
           </button>
         </div>
 

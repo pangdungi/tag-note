@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useState, startTransition } from 'react'
 import { ModalFooter } from './ModalFooter'
+import { CloseIcon } from './CloseIcon'
+import searchGlassIconUrl from '../assets/search-glass-icon.png'
 import {
   assignTagsToParent,
   createChildTag,
@@ -114,7 +116,7 @@ export function AssignTagsToParentModal({
             aria-label="하위 태그 추가 닫기"
             onClick={() => onClose()}
           >
-            ×
+            <CloseIcon />
           </button>
         </div>
         <div className="edit-note-modal-body tag-manage-assign-body">
@@ -148,22 +150,14 @@ export function AssignTagsToParentModal({
               <>
                 <div className="tag-manage-search-wrap tag-manage-assign-search-wrap">
                   <span className="sr-only">넣을 태그 검색</span>
-                  <svg
+                  <img
+                    src={searchGlassIconUrl}
+                    alt=""
                     className="home-search-icon"
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="20"
-                    height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="11" cy="11" r="8" />
-                    <path d="m21 21-4.3-4.3" />
-                  </svg>
+                    width={20}
+                    height={20}
+                    decoding="async"
+                  />
                   <input
                     id={pickSearchId}
                     type="search"

@@ -6,6 +6,7 @@ import {
 } from '../lib/subscription'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { deleteOwnAccount } from '../lib/accountApi'
+import { CloseIcon } from './CloseIcon'
 
 type Props = {
   open: boolean
@@ -93,7 +94,7 @@ export function AccountModal({
             aria-label="내 계정 닫기"
             onClick={() => handleClose()}
           >
-            ×
+            <CloseIcon />
           </button>
         </div>
 

@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { CSSProperties } from 'react'
 import { ModalFooter } from './ModalFooter'
+import { CloseIcon } from './CloseIcon'
 import { ModalSelect } from './ModalSelect'
 import { ConfirmModal } from './ConfirmModal'
 import {
@@ -382,15 +383,23 @@ export function EditSourceModal({
               aria-label="출처 수정 닫기"
               onClick={() => onClose()}
             >
-              ×
+              <CloseIcon />
             </button>
           </div>
           <div className="edit-note-modal-body">
             <div className="composer-stack">
               <div className="composer-field">
-                <label className="composer-label" htmlFor="edit-source-title">
-                  출처 이름
-                </label>
+                <div className="composer-label-row">
+                  <label className="composer-label" htmlFor="edit-source-title">
+                    출처 이름
+                  </label>
+                  <SourceLifeBookField
+                    inline
+                    checked={lifeBook}
+                    disabled={saving || pasteBusy}
+                    onChange={setLifeBook}
+                  />
+                </div>
                 <input
                   id="edit-source-title"
                   type="text"
@@ -506,22 +515,7 @@ export function EditSourceModal({
               </div>
 
               <div className="composer-field source-spine-edit-field">
-                <div className="composer-label-row">
-                  <span className="composer-label">북스파인 이미지</span>
-                  {spineImage ? (
-                    <button
-                      type="button"
-                      className="source-spine-edit-remove"
-                      disabled={saving || pasteBusy}
-                      onClick={() => {
-                        setSpineImage(null)
-                        setSpineRemoved(true)
-                      }}
-                    >
-                      이미지 제거
-                    </button>
-                  ) : null}
-                </div>
+                <span className="composer-label">북스파인 이미지</span>
                 <input
                   ref={spineFileInputRef}
                   type="file"
@@ -547,6 +541,18 @@ export function EditSourceModal({
                       width={spineImage.width}
                       height={spineImage.height}
                     />
+                    <button
+                      type="button"
+                      className="source-spine-preview-remove"
+                      aria-label="이미지 제거"
+                      disabled={saving || pasteBusy}
+                      onClick={() => {
+                        setSpineImage(null)
+                        setSpineRemoved(true)
+                      }}
+                    >
+                      <CloseIcon />
+                    </button>
                   </div>
                 ) : (
                   <div
@@ -584,11 +590,6 @@ export function EditSourceModal({
                 className="source-book-meta-section"
                 aria-label="인생책·별점·도서평"
               >
-                <SourceLifeBookField
-                  checked={lifeBook}
-                  disabled={saving || pasteBusy}
-                  onChange={setLifeBook}
-                />
                 <SourceRatingReviewFields
                   rating={rating}
                   review={review}
