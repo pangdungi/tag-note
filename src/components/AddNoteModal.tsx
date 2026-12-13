@@ -237,12 +237,12 @@ export function AddNoteModal({
           <div className="composer-stack">
             <TagComposer
               allTags={allTags}
-              autoFocus={Boolean(initialBody.trim())}
               selected={tags}
               onChange={(next) => {
                 setTags(next)
                 setFieldHint((h) => (h === 'tags' ? null : h))
               }}
+              addIcon
               hint={
                 fieldHint === 'tags' ? (
                   <p className="composer-field-hint" role="status">

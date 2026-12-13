@@ -171,6 +171,7 @@ export function FolderScrollWithTagJump({
   hideTagIds,
   resetKey,
   header,
+  binderEdge = false,
   children,
 }: {
   notes: NoteWithTags[]
@@ -178,6 +179,7 @@ export function FolderScrollWithTagJump({
   hideTagIds?: string[]
   resetKey?: string
   header?: ReactNode
+  binderEdge?: boolean
   children: ReactNode
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -319,7 +321,7 @@ export function FolderScrollWithTagJump({
     <div
       className={`folder-memos-view folder-memos-view--scroll${
         pageMode ? ' folder-memos-view--scroll-page' : ''
-      }`}
+      }${binderEdge ? ' folder-memos-view--binder' : ''}`}
     >
       {header}
       <div className="scroll-view-tools">

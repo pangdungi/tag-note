@@ -6,7 +6,6 @@ import { AssignTagsToParentModal } from './AssignTagsToParentModal'
 import { EditTagModal } from './EditTagModal'
 import {
   filterTagsByMainSearch,
-  type PromoteTagToParentResult,
   type TagParentLink,
   type TagRow,
 } from '../lib/notesApi'
@@ -31,7 +30,6 @@ type Props = {
     parentId: string | null,
     row: TagRow,
   ) => void
-  onTagsPromoted?: (result: PromoteTagToParentResult) => void
   onTagDeleted: (payload: { tagId: string; deletedNoteIds: string[] }) => void
   onTagError?: (message: string) => void
   onSyncFromServer?: () => void | Promise<void>
@@ -56,7 +54,6 @@ export function TagManageModal({
   onTagsAssigned,
   onTagUpdated,
   onTagParentSynced,
-  onTagsPromoted,
   onTagDeleted,
   onTagError,
   onSyncFromServer,
@@ -395,7 +392,6 @@ export function TagManageModal({
         onTagUpdated={onTagUpdated}
         onTagParentSynced={onTagParentSynced}
         onTagDeleted={onTagDeleted}
-        onTagsPromoted={onTagsPromoted}
         onTagError={onTagError}
         onSyncFromServer={onSyncFromServer}
         onSourcesChanged={onSourcesChanged}

@@ -33,6 +33,14 @@ export function unlockAdminSession() {
   }
 }
 
+export function clearAdminUnlock() {
+  try {
+    sessionStorage.removeItem(ADMIN_UNLOCK_STORAGE_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
 export function tryUnlockAdminWithKey(input: string) {
   if (input.trim() !== adminUnlockKey()) return false
   unlockAdminSession()

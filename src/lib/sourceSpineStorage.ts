@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { dropCachedSpineBytes } from './bookImageCache'
 
 export const SOURCE_SPINE_BUCKET = 'source-spines'
 const SIGNED_TTL_SEC = 60 * 60
@@ -23,6 +24,54 @@ export function dataUrlToJpegBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: 'image/jpeg' })
 }
 
+export function localSpineStoragePath(source: {
+  spine_image_path?: string | null
+}): string | null {
+  const path = source.spine_image_path?.trim().replace(/^\/+/, '') ?? ''
+  if (!path || isRemoteSpineUrl(path)) return null
+  return path
+}
+
+/** 저장소에 있는 책등 파일 시각. 바이트는 받지 않는다. */
+export async function spineFileUpdatedAt(
+  paths: string[],
+): Promise<Map<string, string>> {
+  const byFolder = new Map<string, Set<string>>()
+  for (const raw of paths) {
+    const path = raw.replace(/^\/+/, '')
+    if (!path || isRemoteSpineUrl(path)) continue
+    const slash = path.lastIndexOf('/')
+    const folder = slash >= 0 ? path.slice(0, slash) : ''
+    const name = slash >= 0 ? path.slice(slash + 1) : path
+    const names = byFolder.get(folder) ?? new Set<string>()
+    names.add(name)
+    byFolder.set(folder, names)
+  }
+
+  const out = new Map<string, string>()
+  for (const [folder, names] of byFolder) {
+    let offset = 0
+    while (offset < 5000) {
+      const { data, error } = await supabase.storage
+        .from(SOURCE_SPINE_BUCKET)
+        .list(folder, {
+          limit: 100,
+          offset,
+          sortBy: { column: 'name', order: 'asc' },
+        })
+      if (error || !data?.length) break
+      for (const item of data) {
+        if (!names.has(item.name) || !item.updated_at) continue
+        const full = folder ? `${folder}/${item.name}` : item.name
+        out.set(full, item.updated_at)
+      }
+      if (data.length < 100) break
+      offset += data.length
+    }
+  }
+  return out
+}
+
 export async function uploadSourceSpinePath(
   userId: string,
   sourceId: string,
@@ -44,6 +93,7 @@ export async function uploadSourceSpinePath(
     )
   }
   signedCache.delete(path)
+  void dropCachedSpineBytes(path)
   return path
 }
 

@@ -42,6 +42,7 @@ export function AddParentTagModal({
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [pickedId, setPickedId] = useState<string | null>(null)
 
   const candidates = useMemo(
     () =>
@@ -57,7 +58,9 @@ export function AddParentTagModal({
   )
 
   const searchActive = normalizeTagInput(search).length > 0
+  const pickedTag = candidates.find((tag) => tag.id === pickedId) ?? null
   const canCreate = normalizeTagInput(newTagName).length > 0 && Boolean(userId)
+  const canSubmit = Boolean(pickedTag) || canCreate
   const busy = busyId !== null || creating
 
   useEffect(() => {
@@ -68,14 +71,19 @@ export function AddParentTagModal({
       setError(null)
       setBusyId(null)
       setCreating(false)
+      setPickedId(null)
     })
   }, [open])
 
   if (!open) return null
 
-  async function handlePick(tag: TagRow) {
+  function handlePick(tag: TagRow) {
     if (busy) return
     setError(null)
+    setPickedId((current) => (current === tag.id ? null : tag.id))
+  }
+
+  async function handlePromote(tag: TagRow) {
     setBusyId(tag.id)
     try {
       const result = await promoteTagToParent(tag.id)
@@ -92,8 +100,7 @@ export function AddParentTagModal({
   }
 
   async function handleCreate() {
-    if (!canCreate || !userId || busy) return
-    setError(null)
+    if (!userId) return
     setCreating(true)
     try {
       const row = await createParentTag(newTagName, userId, {
@@ -109,6 +116,16 @@ export function AddParentTagModal({
     } finally {
       setCreating(false)
     }
+  }
+
+  async function handleSubmit() {
+    if (!canSubmit || busy) return
+    setError(null)
+    if (pickedTag) {
+      await handlePromote(pickedTag)
+      return
+    }
+    await handleCreate()
   }
 
   return (
@@ -151,9 +168,9 @@ export function AddParentTagModal({
                 spellCheck={false}
                 disabled={!userId || busy}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && canCreate && !busy) {
+                  if (e.key === 'Enter' && canCreate && !busy && !pickedTag) {
                     e.preventDefault()
-                    void handleCreate()
+                    void handleSubmit()
                   }
                 }}
               />
@@ -163,7 +180,8 @@ export function AddParentTagModal({
           <section className="add-parent-tag-section" aria-label="기존 태그 지정">
             <p className="add-parent-tag-section-label">기존 태그에서 지정</p>
             <p className="add-parent-tag-lead">
-              태그를 누르면 메인태그(책 뷰)로 지정됩니다.
+              지정을 누르면 그 태그가 선택됩니다. 추가를 누르면 상위태그로
+              바뀌어 바인더로 나타납니다.
             </p>
 
             {candidates.length === 0 ? (
@@ -207,21 +225,25 @@ export function AddParentTagModal({
                 ) : (
                   <ul className="add-parent-tag-list">
                     {filteredCandidates.map((t) => {
+                      const selected = pickedId === t.id
                       const rowBusy = busyId === t.id
                       return (
                         <li key={t.id}>
                           <button
                             type="button"
-                            className="add-parent-tag-row"
+                            className={`add-parent-tag-row${
+                              selected ? ' add-parent-tag-row--selected' : ''
+                            }`}
                             disabled={busy}
+                            aria-pressed={selected}
                             aria-busy={rowBusy}
-                            onClick={() => void handlePick(t)}
+                            onClick={() => handlePick(t)}
                           >
                             <span className="add-parent-tag-row-label">
                               {displayTagName(t.name)}
                             </span>
                             <span className="add-parent-tag-row-action">
-                              {rowBusy ? '지정 중…' : '지정'}
+                              {rowBusy ? '추가 중…' : selected ? '선택됨' : '지정'}
                             </span>
                           </button>
                         </li>
@@ -240,10 +262,10 @@ export function AddParentTagModal({
           <button
             type="button"
             className="btn btn--emphasis edit-note-modal-submit"
-            disabled={!canCreate || busy}
-            onClick={() => void handleCreate()}
+            disabled={!canSubmit || busy}
+            onClick={() => void handleSubmit()}
           >
-            {creating ? '만드는 중…' : '만들기'}
+            {busy ? '추가 중…' : '추가'}
           </button>
         </ModalFooter>
       </div>

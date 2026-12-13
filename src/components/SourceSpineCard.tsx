@@ -7,6 +7,8 @@ import {
   rememberYes24SpinePresence,
   resolveSourceSpineUrl,
 } from '../lib/bookCatalogServer'
+import { localSpineStoragePath } from '../lib/sourceSpineStorage'
+import { useCachedStorageSpine } from '../lib/bookImageCache'
 import {
   normalizeSourceBookColor,
   resolveTextSpineColor,
@@ -16,7 +18,7 @@ import {
   bookStandingHeightMm,
   displaySourceTitle,
   isSourceViewNoneId,
-  textSpineFillRatio,
+  spineTitleCharCount,
 } from '../lib/sourceUtils'
 import { formatSpineText } from '../lib/tagUtils'
 
@@ -46,6 +48,13 @@ export function SourceSpineCard({
   const storedSpine = hasStoredSourceSpine(source)
   const cachedYes24 = goodsNo ? knownYes24SpinePresence(goodsNo) : undefined
   const spineUrl = resolveSourceSpineUrl(source)
+  const storagePath = localSpineStoragePath(source)
+  const cachedSpineUrl = useCachedStorageSpine(
+    storagePath,
+    storagePath ? spineUrl : null,
+    source.spine_file_updated_at ?? null,
+  )
+  const displaySpineUrl = storagePath ? cachedSpineUrl : spineUrl
   const [imageBroken, setImageBroken] = useState(cachedYes24 === false)
   const [remoteSpineReady, setRemoteSpineReady] = useState(
     storedSpine || cachedYes24 === true,
@@ -92,7 +101,7 @@ export function SourceSpineCard({
   const naturalH =
     standingMm ?? spineHeight ?? loadedSpineSize?.height ?? 560
   const naturalW = spineWidth ?? loadedSpineSize?.width ?? 80
-  const textFill = useImage ? undefined : textSpineFillRatio(source.title)
+  const textChars = useImage ? undefined : spineTitleCharCount(source.title)
   const cardStyle: CSSProperties = useImage
     ? {
         ['--source-spine-natural-w' as string]: String(naturalW),
@@ -102,7 +111,7 @@ export function SourceSpineCard({
         ),
       }
     : {
-        ['--source-spine-text-fill' as string]: String(textFill),
+        ['--source-spine-chars' as string]: String(textChars),
         ...(bookColor ? sourceBookColorStyle(bookColor) : null),
       }
 
@@ -146,12 +155,12 @@ export function SourceSpineCard({
         title={label}
         onClick={(event) => onSelect(event)}
       >
-        {spineUrl && !imageBroken ? (
+        {displaySpineUrl && !imageBroken ? (
           <img
             className={`parent-tag-card-spine-image${
               useImage ? '' : ' parent-tag-card-spine-image--probe'
             }`}
-            src={spineUrl}
+            src={displaySpineUrl}
             alt=""
             width={useImage ? spineWidth : undefined}
             height={useImage ? spineHeight : undefined}

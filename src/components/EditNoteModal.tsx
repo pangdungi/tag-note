@@ -17,7 +17,6 @@ import {
 import { displaySourceTitle, sourceTitleKey } from '../lib/sourceUtils'
 import { MemoNoteEditor } from './MemoNoteEditor'
 import { readMemoEditorBody } from '../lib/memoQuickEmojis'
-import pinClipUrl from '../assets/home-hub-pin-clip.png'
 import { CloseIcon } from './CloseIcon'
 import { ListPinIcon } from './ListPinIcon'
 import type { NoteContextPinKind } from '../lib/notesApi'
@@ -120,7 +119,6 @@ export function EditNoteModal({
     null,
   )
   const [seededNoteId, setSeededNoteId] = useState<string | null>(null)
-  const [isPinned, setIsPinned] = useState(false)
   const [listPinned, setListPinned] = useState(false)
 
   useLayoutEffect(() => {
@@ -132,7 +130,6 @@ export function EditNoteModal({
     setTags(noteToSelectedTags(note, allTags))
     setBody(note.body ?? '')
     setSelectedSource(noteToSelectedSource(note, allSources))
-    setIsPinned(Boolean(note.is_pinned))
     setListPinned(Boolean(listPin?.pinned))
     setError(null)
     setDeleteConfirmOpen(false)
@@ -143,7 +140,6 @@ export function EditNoteModal({
     note,
     note?.id,
     note?.body,
-    note?.is_pinned,
     listPin?.pinned,
     allTags,
     allSources,
@@ -201,25 +197,6 @@ export function EditNoteModal({
             ) : null}
             <button
               type="button"
-              className={`edit-note-pin-btn${
-                isPinned ? ' edit-note-pin-btn--on' : ''
-              }`}
-              aria-pressed={isPinned}
-              aria-label={isPinned ? '메모 고정 해제' : '메모 고정하기'}
-              title={isPinned ? '고정 보드에서 해제' : '고정 보드에 고정'}
-              onClick={() => setIsPinned((cur) => !cur)}
-            >
-              <img
-                src={pinClipUrl}
-                alt=""
-                className="edit-note-pin-icon"
-                width={128}
-                height={128}
-                decoding="async"
-              />
-            </button>
-            <button
-              type="button"
               className="tag-manage-close"
               aria-label="메모 수정 닫기"
               onClick={() => onClose()}
@@ -231,7 +208,7 @@ export function EditNoteModal({
         <div className="edit-note-modal-scroll">
           <div className="edit-note-modal-body">
           <div className="composer-stack">
-            <TagComposer allTags={allTags} selected={tags} onChange={setTags} />
+            <TagComposer allTags={allTags} selected={tags} onChange={setTags} addIcon />
             <div className="composer-field">
               <label className="composer-label" htmlFor="edit-note-body">
                 메모
@@ -288,7 +265,7 @@ export function EditNoteModal({
             disabled={deleteConfirmOpen}
             onClick={() => setDeleteConfirmOpen(true)}
           >
-            메모 삭제
+            삭제
           </button>
           <button
             type="button"
@@ -309,7 +286,7 @@ export function EditNoteModal({
                   saveBody,
                   selectedSource,
                   tags,
-                  isPinned,
+                  Boolean(note.is_pinned),
                 )
                 void onNoteUpdated(preview)
                 onClose()
@@ -323,7 +300,7 @@ export function EditNoteModal({
                       [...allTags],
                       saveSource,
                       [...allSources],
-                      isPinned,
+                      Boolean(note.is_pinned),
                       {
                         sourceId: selectedSource?.id ?? null,
                         tags: tags.map((t) => ({ id: t.id, name: t.name })),

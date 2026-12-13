@@ -1,6 +1,7 @@
 export type ModalSegmentTab = {
   id: string
   label: string
+  icon?: string
 }
 
 type ModalSegmentTabsProps = {
@@ -28,10 +29,22 @@ export function ModalSegmentTabs({
             aria-selected={selected}
             className={`modal-segment-tab${
               selected ? ' modal-segment-tab--active' : ''
-            }`}
+            }${tab.icon ? ' modal-segment-tab--icon' : ''}`}
+            aria-label={tab.label}
             onClick={() => onChange(tab.id)}
           >
-            {tab.label}
+            {tab.icon ? (
+              <img
+                src={tab.icon}
+                alt=""
+                className="modal-segment-tab-icon"
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            ) : (
+              tab.label
+            )}
           </button>
         )
       })}

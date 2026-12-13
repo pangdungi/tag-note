@@ -7,15 +7,11 @@ import {
   bulkAddMainTagToNotesWithTag,
   deleteTag,
   deleteParentTag,
-  promoteTagToParent,
-  supabaseErrorMessage,
   updateTag,
   updateTagParent,
-  type PromoteTagToParentResult,
   type TagRow,
 } from '../lib/notesApi'
 import {
-  canPromoteTagToParent,
   displayTagName,
   getParentTagCandidates,
   isBooksRailParentTag,
@@ -43,8 +39,6 @@ type Props = {
     targetTag: TagRow,
   ) => void
   onTagDeleted: (payload: { tagId: string; deletedNoteIds: string[] }) => void
-  /** 상위태그 승격 후 하위로 편입된 태그 */
-  onTagsPromoted?: (result: PromoteTagToParentResult) => void
   onTagError?: (message: string) => void
   /** 저장·삭제 실패 시 서버 기준으로 다시 불러옴 */
   onSyncFromServer?: () => void | Promise<void>
@@ -62,7 +56,6 @@ export function EditTagModal({
   onTagParentSynced,
   onBulkMainTagApplied,
   onTagDeleted,
-  onTagsPromoted,
   onTagError,
   onSyncFromServer,
   onSourcesChanged,
@@ -76,7 +69,6 @@ export function EditTagModal({
   const [error, setError] = useState<string | null>(null)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
-  const [promoteConfirmOpen, setPromoteConfirmOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -89,7 +81,6 @@ export function EditTagModal({
       setError(null)
       setDeleteConfirmOpen(false)
       setDeleteBusy(false)
-      setPromoteConfirmOpen(false)
       setSaving(false)
     })
   }, [open, tag, tagParentLinks])
@@ -111,8 +102,6 @@ export function EditTagModal({
   const canPickParent = parentCandidates.length > 0
 
   if (!open || !tag) return null
-
-  const canPromote = canPromoteTagToParent(tag, tags)
 
   const nameChanged = normalizeTagInput(name) !== normalizeTagInput(tag.name)
   const parentChanged = (parentId || null) !== (baselineParentId || null)
@@ -164,7 +153,6 @@ export function EditTagModal({
                   placeholder="태그 이름"
                   autoComplete="off"
                   spellCheck={false}
-                  autoFocus
                 />
               </div>
               {canPickParent ? (
@@ -181,18 +169,6 @@ export function EditTagModal({
                   />
                 </div>
               ) : null}
-              {canPromote ? (
-                <div className="composer-field">
-                  <button
-                    type="button"
-                    className="btn btn--block edit-tag-promote-btn"
-                    disabled={deleteConfirmOpen || promoteConfirmOpen || saving}
-                    onClick={() => setPromoteConfirmOpen(true)}
-                  >
-                    상위태그로 변경하기
-                  </button>
-                </div>
-              ) : null}
             </div>
             {error ? <p className="composer-error">{error}</p> : null}
           </div>
@@ -203,7 +179,7 @@ export function EditTagModal({
               disabled={deleteConfirmOpen || saving}
               onClick={() => setDeleteConfirmOpen(true)}
             >
-              태그 삭제
+              삭제
             </button>
             <button
               type="button"
@@ -274,49 +250,6 @@ export function EditTagModal({
           </ModalFooter>
         </div>
       </div>
-
-      <ConfirmModal
-        open={promoteConfirmOpen}
-        title="상위태그로 변경"
-        message={`「${displayTagName(tag.name)}」을(를) 상위태그(책)로 바꿀까요? 이 태그가 붙은 메모는 그대로 유지되고, 같은 메모에 함께 붙은 다른 태그들이 이 상위태그의 하위로 연결됩니다.`}
-        cancelLabel="취소"
-        confirmLabel={saving ? '변경 중…' : '변경'}
-        busy={saving}
-        onCancel={() => {
-          if (saving) return
-          setPromoteConfirmOpen(false)
-        }}
-        onConfirm={() => {
-          if (saving) return
-          setError(null)
-          const tagId = tag.id
-          void (async () => {
-            setSaving(true)
-            try {
-              const result = await promoteTagToParent(tagId)
-              setPromoteConfirmOpen(false)
-              onTagsPromoted?.(result)
-              onTagUpdated(result.parent)
-              onClose()
-            } catch (e) {
-              const message = supabaseErrorMessage(
-                e,
-                '상위태그로 변경하지 못했습니다.',
-              )
-              console.error('[태그노트] EditTagModal 상위태그 승격 실패', {
-                tagId,
-                message,
-                error: e,
-              })
-              setPromoteConfirmOpen(false)
-              await onSyncFromServer?.()
-              onTagError?.(message)
-            } finally {
-              setSaving(false)
-            }
-          })()
-        }}
-      />
 
       <ConfirmModal
         open={deleteConfirmOpen}

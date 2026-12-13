@@ -1,6 +1,7 @@
 import { useMemo, type RefObject } from 'react'
 import type { TagRow } from '../lib/notesApi'
 import { formatHashtagLabel, TAG_VIEW_NONE_ID } from '../lib/tagUtils'
+import pencilIconUrl from '../assets/book-edit-pencil.png'
 
 type ListItem = {
   id: string
@@ -18,6 +19,7 @@ type Props = {
   scrollRef: RefObject<HTMLDivElement | null>
   slotRef: (id: string, el: HTMLElement | null) => void
   onSelect: (id: string) => void
+  onEdit?: (id: string) => void
 }
 
 export function HomeTagSpiralRail({
@@ -30,6 +32,7 @@ export function HomeTagSpiralRail({
   scrollRef,
   slotRef,
   onSelect,
+  onEdit,
 }: Props) {
   const items = useMemo<ListItem[]>(() => {
     const rows = tags.map((t) => ({
@@ -78,6 +81,24 @@ export function HomeTagSpiralRail({
                 <span className="tag-view-spiral-label">{item.label}</span>
                 <span className="tag-view-spiral-count">{item.count}</span>
               </button>
+              {isSelected && onEdit && item.id !== TAG_VIEW_NONE_ID ? (
+                <button
+                  type="button"
+                  className="tag-view-list-edit"
+                  aria-label={`${item.label} 수정`}
+                  title="태그 수정"
+                  onClick={() => onEdit(item.id)}
+                >
+                  <img
+                    src={pencilIconUrl}
+                    alt=""
+                    className="tag-view-list-edit-icon"
+                    width={18}
+                    height={18}
+                    decoding="async"
+                  />
+                </button>
+              ) : null}
             </li>
           )
         })}

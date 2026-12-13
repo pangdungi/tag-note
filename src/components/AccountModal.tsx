@@ -6,7 +6,7 @@ import {
 } from '../lib/subscription'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { deleteOwnAccount } from '../lib/accountApi'
-import { CloseIcon } from './CloseIcon'
+import { ConfirmModal } from './ConfirmModal'
 
 type Props = {
   open: boolean
@@ -16,6 +16,17 @@ type Props = {
   subscriptionEnabled: boolean
   onAfterOpen: () => void | Promise<void>
   onSignOut: () => void | Promise<void>
+}
+
+function formatKoDate(iso: string | undefined): string | null {
+  if (!iso) return null
+  try {
+    return new Intl.DateTimeFormat('ko-KR', {
+      dateStyle: 'medium',
+    }).format(new Date(iso))
+  } catch {
+    return null
+  }
 }
 
 function formatKoDateTime(iso: string | undefined): string | null {
@@ -51,6 +62,7 @@ export function AccountModal({
 }: Props) {
   const titleId = useId()
   const [signingOut, setSigningOut] = useState(false)
+  const [signOutConfirm, setSignOutConfirm] = useState(false)
   const [withdrawPhase, setWithdrawPhase] = useState<'idle' | 'confirm'>('idle')
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -59,6 +71,7 @@ export function AccountModal({
 
   const handleClose = useCallback(() => {
     setSigningOut(false)
+    setSignOutConfirm(false)
     setWithdrawPhase('idle')
     setDeleteError(null)
     setDeleteBusy(false)
@@ -68,190 +81,191 @@ export function AccountModal({
   useEffect(() => {
     if (!open) return
     setWithdrawPhase('idle')
+    setSignOutConfirm(false)
     setDeleteError(null)
     setDeleteBusy(false)
     void onAfterOpen()
   }, [open, onAfterOpen])
 
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (signOutConfirm) {
+        setSignOutConfirm(false)
+        return
+      }
+      if (withdrawPhase === 'confirm') {
+        setWithdrawPhase('idle')
+        setDeleteError(null)
+        return
+      }
+      handleClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, handleClose, withdrawPhase, signOutConfirm])
+
   if (!open) return null
 
+  const statusValue = !subscriptionEnabled
+    ? '연결 후 표시됩니다'
+    : subscription
+      ? accountSubscriptionLabel(subscription)
+      : '불러오지 못함'
+  const periodValue = subscription
+    ? `${formatKoDate(subscription.period_start) ?? '—'} ~ ${formatKoDate(subscription.period_end) ?? '—'}`
+    : '—'
+
   return (
-    <div className="tag-manage-overlay" role="presentation">
-      <div className="tag-manage-backdrop" aria-hidden="true" />
+    <>
+    <div className="tag-manage-overlay tag-manage-overlay--account" role="presentation">
+      <button
+        type="button"
+        className="account-card-dismiss"
+        aria-label="내 계정 닫기"
+        onClick={() => handleClose()}
+      />
       <div
-        className="tag-manage-dialog tag-manage-dialog--account"
+        className="account-card"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <div className="tag-manage-head">
-          <h2 id={titleId} className="tag-manage-title">
-            내 계정
-          </h2>
+        <div className="account-card-top">
           <button
             type="button"
-            className="tag-manage-close"
+            className="account-card-close"
             aria-label="내 계정 닫기"
             onClick={() => handleClose()}
           >
-            <CloseIcon />
+            ×
           </button>
         </div>
-
-        <div className="tag-manage-account-body">
-          <section className="tag-manage-account-section" aria-label="계정 정보">
-            <h3 className="tag-manage-account-section-title">계정 정보</h3>
-            <dl className="tag-manage-account-dl">
-              <div className="tag-manage-account-field">
-                <dt>이메일</dt>
-                <dd>{user.email ?? '—'}</dd>
-              </div>
-              {profileName ? (
-                <div className="tag-manage-account-field">
-                  <dt>프로필 이름</dt>
-                  <dd>{profileName}</dd>
-                </div>
-              ) : null}
-              {joinedAt ? (
-                <div className="tag-manage-account-field">
-                  <dt>가입일</dt>
-                  <dd>{joinedAt}</dd>
-                </div>
-              ) : null}
-            </dl>
-          </section>
-
-          <section className="tag-manage-account-section" aria-label="구독">
-            <h3 className="tag-manage-account-section-title">구독·체험</h3>
-            {subscriptionEnabled ? (
-              subscription ? (
-                <>
-                  <dl className="tag-manage-account-dl">
-                    <div className="tag-manage-account-field">
-                      <dt>이용 상태</dt>
-                      <dd className="tag-manage-account-status-line">
-                        {accountSubscriptionLabel(subscription)}
-                      </dd>
-                    </div>
-                    <div className="tag-manage-account-field">
-                      <dt>이용 기간</dt>
-                      <dd>
-                        {formatKoDateTime(subscription.period_start) ?? '—'} ~{' '}
-                        {formatKoDateTime(subscription.period_end) ?? '—'}
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="tag-manage-account-subscription tag-manage-account-subscription--note">
-                    가입 시 7일 무료 체험이 적용됩니다. 결제 연동 후에는 유료
-                    구독으로 기간이 갱신됩니다.
-                  </p>
-                </>
-              ) : (
-                <p className="tag-manage-account-subscription" role="status">
-                  구독 정보를 불러오지 못했습니다. 잠시 후 다시 열어 보세요.
-                </p>
-              )
-            ) : (
-              <p className="tag-manage-account-subscription">
-                Supabase에 연결하면 체험·이용 기간이 표시됩니다.
-              </p>
-            )}
+        <header className="account-card-mast">
+          <h2 id={titleId}>MY ACCOUNT</h2>
+        </header>
+        <p className="account-card-kicker">계정 정보</p>
+        <p className="account-card-name">{user.email ?? '—'}</p>
+        {profileName ? <p className="account-card-subname">{profileName}</p> : null}
+        <table className="account-card-table">
+          <tbody>
+            <tr>
+              <th scope="row">가입일</th>
+              <td>{joinedAt ?? '—'}</td>
+            </tr>
+            <tr>
+              <th scope="row">이용 상태</th>
+              <td>{statusValue}</td>
+            </tr>
+            <tr>
+              <th scope="row">이용 기간</th>
+              <td>{periodValue}</td>
+            </tr>
+          </tbody>
+        </table>
+        {subscription ? (
+          <p className="account-card-note">
+            가입 시 7일 무료 체험이 적용됩니다.
+            <br />
+            결제 연동 후에는 유료 구독으로 기간이 갱신됩니다.
+          </p>
+        ) : !subscriptionEnabled ? (
+          <p className="account-card-note">
+            Supabase에 연결하면 체험·이용 기간이 표시됩니다.
+          </p>
+        ) : (
+          <p className="account-card-note" role="status">
+            구독 정보를 불러오지 못했습니다. 잠시 후 다시 열어 보세요.
+          </p>
+        )}
+        <footer className="account-card-foot">
+          <div className="account-card-actions">
             {isSupabaseConfigured ? (
-              <div className="tag-manage-account-delete">
-                {withdrawPhase === 'idle' ? (
-                  <button
-                    type="button"
-                    className="tag-manage-account-withdraw-link"
-                    onClick={() => {
-                      setWithdrawPhase('confirm')
-                      setDeleteError(null)
-                    }}
-                  >
-                    회원 탈퇴
-                  </button>
-                ) : (
-                  <div
-                    className="tag-manage-account-delete-confirm"
-                    role="group"
-                    aria-label="회원 탈퇴 확인"
-                  >
-                    <p className="tag-manage-account-delete-warn">
-                      모든 메모·태그·구독 정보가 삭제되며{' '}
-                      <strong>복구할 수 없습니다</strong>. 로그인 계정(이메일)도
-                      함께 제거됩니다.
-                    </p>
-                    {deleteError ? (
-                      <p className="tag-manage-account-delete-err" role="alert">
-                        {deleteError}
-                      </p>
-                    ) : null}
-                    <div className="tag-manage-account-delete-actions">
-                      <button
-                        type="button"
-                        className="btn btn--quiet"
-                        disabled={deleteBusy}
-                        onClick={() => {
-                          setWithdrawPhase('idle')
-                          setDeleteError(null)
-                        }}
-                      >
-                        취소
-                      </button>
-                      <button
-                        type="button"
-                        className="btn tag-manage-account-delete-confirm-btn"
-                        disabled={deleteBusy}
-                        onClick={() => {
-                          void (async () => {
-                            setDeleteBusy(true)
-                            setDeleteError(null)
-                            const { error } = await deleteOwnAccount()
-                            setDeleteBusy(false)
-                            if (error) {
-                              setDeleteError(
-                                '탈퇴 처리에 실패했습니다. 잠시 후 다시 시도하거나 관리자에게 문의하세요.',
-                              )
-                              return
-                            }
-                            try {
-                              await onSignOut()
-                            } finally {
-                              handleClose()
-                            }
-                          })()
-                        }}
-                      >
-                        {deleteBusy ? '처리 중…' : '탈퇴하기'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                className="account-card-btn"
+                onClick={() => {
+                  setWithdrawPhase('confirm')
+                  setDeleteError(null)
+                }}
+              >
+                회원 탈퇴
+              </button>
             ) : null}
-          </section>
-
-          <div className="tag-manage-account-foot">
             <button
               type="button"
-              className="btn btn--quiet tag-manage-account-signout"
+              className="account-card-btn"
               disabled={signingOut}
-              onClick={() => {
-                void (async () => {
-                  setSigningOut(true)
-                  try {
-                    await onSignOut()
-                    handleClose()
-                  } finally {
-                    setSigningOut(false)
-                  }
-                })()
-              }}
+              onClick={() => setSignOutConfirm(true)}
             >
               {signingOut ? '로그아웃 중…' : '로그아웃'}
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
+    <ConfirmModal
+      open={isSupabaseConfigured && withdrawPhase === 'confirm'}
+      title="정말 탈퇴할까요?"
+      message={
+        deleteError ??
+        '모든 메모·태그·구독 정보가 삭제되며 복구할 수 없습니다. 로그인 계정도 함께 제거됩니다.'
+      }
+      confirmLabel={deleteBusy ? '처리 중…' : '탈퇴하기'}
+      cancelLabel="취소"
+      danger
+      busy={deleteBusy}
+      confirmFirst
+      footerAlign="between"
+      onCancel={() => {
+        setWithdrawPhase('idle')
+        setDeleteError(null)
+      }}
+      onConfirm={() => {
+        void (async () => {
+          setDeleteBusy(true)
+          setDeleteError(null)
+          const { error } = await deleteOwnAccount()
+          setDeleteBusy(false)
+          if (error) {
+            setDeleteError(
+              '탈퇴 처리에 실패했습니다. 잠시 후 다시 시도하거나 관리자에게 문의하세요.',
+            )
+            return
+          }
+          try {
+            await onSignOut()
+          } finally {
+            handleClose()
+          }
+        })()
+      }}
+    />
+    <ConfirmModal
+      open={signOutConfirm}
+      title="로그아웃"
+      message="로그아웃 하시겠습니까?"
+      confirmLabel={signingOut ? '로그아웃 중…' : '로그아웃'}
+      cancelLabel="취소"
+      busy={signingOut}
+      footerAlign="between"
+      onCancel={() => {
+        if (signingOut) return
+        setSignOutConfirm(false)
+      }}
+      onConfirm={() => {
+        void (async () => {
+          setSigningOut(true)
+          try {
+            await onSignOut()
+            handleClose()
+          } finally {
+            setSigningOut(false)
+          }
+        })()
+      }}
+    />
+    </>
   )
 }

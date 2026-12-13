@@ -4,6 +4,7 @@ import { displayTagName, normalizeTagInput } from '../lib/tagUtils'
 import { filterTagsByQuery } from '../lib/notesApi'
 import { cleanKyoboPasteForTagLabel } from '../lib/pasteNoteFormat'
 import { CloseIcon } from './CloseIcon'
+import tagAddPlusUrl from '../assets/tag-add-plus.png'
 
 /** 한글 등 IME 조합 중에는 Enter·화살표를 앱 로직에서 무시 */
 function isImeHandling(e: React.KeyboardEvent): boolean {
@@ -27,9 +28,18 @@ type Props = {
   /** 태그 입력창 바로 아래 검증 안내 등 */
   hint?: ReactNode
   autoFocus?: boolean
+  /** 메모 수정: 글자 대신 메모 추가 아이콘 */
+  addIcon?: boolean
 }
 
-export function TagComposer({ allTags, selected, onChange, hint, autoFocus = false }: Props) {
+export function TagComposer({
+  allTags,
+  selected,
+  onChange,
+  hint,
+  autoFocus = false,
+  addIcon = false,
+}: Props) {
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const lastEnterAt = useRef(0)
@@ -216,14 +226,27 @@ export function TagComposer({ allTags, selected, onChange, hint, autoFocus = fal
         </div>
         <button
           type="button"
-          className="btn tag-input-add-btn"
+          className={
+            addIcon ? 'btn tag-input-add-btn tag-input-add-btn--icon' : 'btn tag-input-add-btn'
+          }
           disabled={!canCommitDraft}
           aria-label="입력한 태그 추가"
           title="엔터와 같이, 입력한 글자를 태그로 넣습니다"
           onMouseDown={(ev) => ev.preventDefault()}
           onClick={() => commitDraftFromInput()}
         >
-          + 추가
+          {addIcon ? (
+            <img
+              src={tagAddPlusUrl}
+              alt=""
+              className="tag-input-add-icon"
+              width={20}
+              height={20}
+              decoding="async"
+            />
+          ) : (
+            '+ 추가'
+          )}
         </button>
       </div>
       {hint ? <div className="tag-composer-hint-wrap">{hint}</div> : null}

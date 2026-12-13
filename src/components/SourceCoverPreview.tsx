@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import pencilIconUrl from '../assets/book-edit-pencil.png'
 import type { SourceRow } from '../lib/notesApi'
 import { resolveSourceCoverUrl } from '../lib/bookCatalogServer'
 import {
@@ -55,12 +56,20 @@ export function SourceCoverPreview({
         <button
           type="button"
           className="links-shelf-cover-edit"
+          aria-label="책 수정"
+          title="책 수정"
           onClick={(event) => {
             event.stopPropagation()
             onEdit()
           }}
         >
-          책 수정
+          <img
+            src={pencilIconUrl}
+            alt=""
+            width={20}
+            height={20}
+            decoding="async"
+          />
         </button>
       ) : null}
       <div

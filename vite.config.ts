@@ -66,8 +66,20 @@ export default defineConfig(({ mode }) => {
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        globIgnores: ['**/fonts/**'],
+        globIgnores: ['**/fonts/**', '**/home-hub-archive*'],
         navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/image\.yes24\.com\/goods\//i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'yes24-book-images',
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
     }),
   ],

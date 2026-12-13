@@ -12,6 +12,7 @@ import {
   applyBookCatalogToSource,
   createBookSource,
   createManualSource,
+  type BookshelfRow,
   type SourceRow,
 } from '../lib/notesApi'
 import {
@@ -47,6 +48,7 @@ type Props = {
   open: boolean
   userId: string | null
   allSources: SourceRow[]
+  bookshelves: BookshelfRow[]
   onClose: () => void
   onCreated: (
     row: SourceRow,
@@ -59,6 +61,7 @@ export function AddBookModal({
   open,
   userId,
   allSources,
+  bookshelves,
   onClose,
   onCreated,
   onError,
@@ -70,6 +73,8 @@ export function AddBookModal({
   const [tab, setTab] = useState<AddBookTab>('search')
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<BookSearchHit[]>([])
+  const [selectedHit, setSelectedHit] = useState<BookSearchHit | null>(null)
+  const [bookshelfId, setBookshelfId] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const [importingIsbn, setImportingIsbn] = useState<string | null>(null)
   const [manualTitle, setManualTitle] = useState('')
@@ -104,6 +109,8 @@ export function AddBookModal({
       setTab('search')
       setQuery('')
       setHits([])
+      setSelectedHit(null)
+      setBookshelfId(null)
       setSearching(false)
       setImportingIsbn(null)
       setManualTitle('')
@@ -121,6 +128,7 @@ export function AddBookModal({
     const q = query.trim()
     if (q.length < 2) {
       setHits([])
+      setSelectedHit(null)
       setSearching(false)
       return
     }
@@ -131,6 +139,11 @@ export function AddBookModal({
         try {
           const next = await searchBooks(q)
           setHits(next)
+          setSelectedHit((current) =>
+            current && next.some((hit) => hit.isbn === current.isbn)
+              ? current
+              : null,
+          )
           setError(null)
         } catch (e) {
           setHits([])
@@ -151,6 +164,7 @@ export function AddBookModal({
       hit: BookSearchHit,
       mode: 'create' | 'upgrade',
       existingId?: string,
+      shelfId?: string | null,
     ) => {
       if (!userId) return
       const [size, coverColor] = await Promise.all([
@@ -177,6 +191,7 @@ export function AddBookModal({
         book_width_mm: size?.widthMm ?? null,
         book_length_mm: size?.lengthMm ?? null,
         book_height_mm: size?.heightMm ?? null,
+        ...(shelfId ? { bookshelf_id: shelfId } : {}),
       }
       const row =
         mode === 'upgrade' && existingId
@@ -208,7 +223,7 @@ export function AddBookModal({
       }
       setImportingIsbn(hit.isbn)
       try {
-        await importCatalogHit(hit, 'create')
+        await importCatalogHit(hit, 'create', undefined, bookshelfId)
       } catch (e) {
         const message =
           e instanceof Error ? e.message : '책을 등록하지 못했습니다.'
@@ -218,7 +233,7 @@ export function AddBookModal({
         setImportingIsbn(null)
       }
     },
-    [userId, busy, allSources, importCatalogHit, onError],
+    [userId, busy, allSources, importCatalogHit, bookshelfId, onError],
   )
 
   const handleConflictUpgrade = useCallback(async () => {
@@ -230,6 +245,7 @@ export function AddBookModal({
         titleConflict.hit,
         'upgrade',
         titleConflict.existing.id,
+        bookshelfId,
       )
     } catch (e) {
       const message =
@@ -239,7 +255,7 @@ export function AddBookModal({
     } finally {
       setResolvingConflict(false)
     }
-  }, [titleConflict, resolvingConflict, importCatalogHit, onError])
+  }, [titleConflict, resolvingConflict, importCatalogHit, bookshelfId, onError])
 
   const handleManualSubmit = useCallback(
     async (e?: FormEvent) => {
@@ -257,6 +273,7 @@ export function AddBookModal({
           title,
           category: manualCategory,
           spine_color: normalizeSourceBookColor(manualColor),
+          ...(bookshelfId ? { bookshelf_id: bookshelfId } : {}),
         })
         onCreated(row, { needsSpinePaste: true })
         onClose()
@@ -275,10 +292,43 @@ export function AddBookModal({
       manualTitle,
       manualCategory,
       manualColor,
+      bookshelfId,
       onCreated,
       onClose,
       onError,
     ],
+  )
+
+  const bookshelfField = (
+    <div className="composer-field">
+      <span className="composer-label">책장</span>
+      {bookshelves.length === 0 ? (
+        <p className="composer-field-hint">
+          만든 책장이 없습니다. 책장 없이 추가됩니다.
+        </p>
+      ) : (
+        <div className="source-shelf-chips" role="list">
+          {bookshelves.map((shelf) => {
+            const selected = bookshelfId === shelf.id
+            return (
+              <button
+                key={shelf.id}
+                type="button"
+                role="listitem"
+                className={`source-shelf-chip${
+                  selected ? ' source-shelf-chip--selected' : ''
+                }`}
+                disabled={busy}
+                aria-pressed={selected}
+                onClick={() => setBookshelfId(selected ? null : shelf.id)}
+              >
+                {shelf.name}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 
   if (!open) return null
@@ -323,7 +373,8 @@ export function AddBookModal({
           }`}
         >
           {tab === 'search' ? (
-            <>
+            <div className="add-book-search-stack">
+              {bookshelfField}
               <div className="composer-field">
                 <label className="composer-label" htmlFor={searchId}>
                   검색어
@@ -337,7 +388,6 @@ export function AddBookModal({
                   placeholder="제목, 저자, ISBN"
                   autoComplete="off"
                   spellCheck={false}
-                autoFocus
               />
             </div>
 
@@ -356,9 +406,17 @@ export function AddBookModal({
                       <li key={hit.isbn}>
                         <button
                           type="button"
-                          className="add-book-result-item"
+                          className={`add-book-result-item${
+                            selectedHit?.isbn === hit.isbn
+                              ? ' add-book-result-item--selected'
+                              : ''
+                          }`}
                           disabled={busy}
-                          onClick={() => void handlePick(hit)}
+                          aria-pressed={selectedHit?.isbn === hit.isbn}
+                          onClick={() => {
+                            setError(null)
+                            setSelectedHit(hit)
+                          }}
                         >
                           <span className="add-book-result-cover-wrap">
                             {hit.coverUrl ? (
@@ -406,7 +464,7 @@ export function AddBookModal({
                   검색 결과가 없습니다.
                 </p>
               ) : null}
-            </>
+            </div>
           ) : (
             <form
               className="add-book-manual-form"
@@ -425,7 +483,6 @@ export function AddBookModal({
                   placeholder="책 제목을 입력"
                   autoComplete="off"
                   spellCheck={false}
-                  autoFocus
                   disabled={busy}
                 />
               </div>
@@ -450,24 +507,36 @@ export function AddBookModal({
                 hint="표지와 북스파인에 같은 색이 들어갑니다."
                 onChange={setManualColor}
               />
+              {bookshelfField}
             </form>
           )}
 
           {error && !onError ? <p className="composer-error">{error}</p> : null}
         </div>
 
-        {tab === 'manual' ? (
-          <ModalFooter align="end">
+        <ModalFooter align="end">
+          {tab === 'manual' ? (
             <button
               type="button"
               className="btn btn--primary"
               disabled={busy || !manualTitle.trim()}
               onClick={() => void handleManualSubmit()}
             >
-              {manualSaving ? '등록 중…' : '직접 추가'}
+              {manualSaving ? '등록 중…' : '추가'}
             </button>
-          </ModalFooter>
-        ) : null}
+          ) : (
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={busy || !selectedHit}
+              onClick={() => {
+                if (selectedHit) void handlePick(selectedHit)
+              }}
+            >
+              {importingIsbn ? '등록 중…' : '추가'}
+            </button>
+          )}
+        </ModalFooter>
       </div>
 
       <ConfirmModal

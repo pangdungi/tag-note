@@ -70,20 +70,9 @@ export function bookStandingHeightMm(source: {
   return null
 }
 
-/** 이미지 없는 텍스트 북스파인 — 6자까지 기본 높이, 7자부터 제목에 맞춤 */
-export const DEFAULT_TEXT_SPINE_FILL = 0.5
-export const MIN_TEXT_SPINE_FILL = 0.5
-const TEXT_SPINE_GROW_FROM = 7
-const TEXT_SPINE_PER_CHAR = 0.05
-
+/** 이미지 없는 텍스트 북스파인 글자 수. 높이는 이 글자 수에 맞추고, 책장 최대 높이를 넘을 때만 자른다. */
 export function spineTitleCharCount(title: string): number {
   return [...displaySourceTitle(title).replace(/[()（）<>〈〉\s]/g, '')].length
-}
-
-export function textSpineFillRatio(title: string): number {
-  const n = spineTitleCharCount(title)
-  if (n < TEXT_SPINE_GROW_FROM) return DEFAULT_TEXT_SPINE_FILL
-  return Math.min(1, DEFAULT_TEXT_SPINE_FILL + (n - 6) * TEXT_SPINE_PER_CHAR)
 }
 
 /** 책 뷰 북스파인 — 출처 없는 메모를 모은 가상 항목 id */
@@ -323,6 +312,60 @@ export function groupSourcesByBookshelf(
       categoryKey: SOURCE_SHELF_NONE_KEY,
       category: SOURCE_SHELF_NONE,
       sources: [...none, ...unassigned].sort(sortSourcesForShelfRail),
+    })
+  }
+
+  return result
+}
+
+export type FolderBookshelfGroup<T extends { name: string; folder_bookshelf_id?: string | null }> = {
+  id: string
+  name: string
+  folders: T[]
+}
+
+/** 폴더를 폴더 책장 id로 묶는다. keepEmpty면 폴더가 없는 책장도 남긴다. */
+export function groupFoldersByBookshelf<
+  T extends { name: string; folder_bookshelf_id?: string | null },
+>(
+  folders: T[],
+  shelves: BookshelfRow[],
+  keepEmpty: boolean,
+): FolderBookshelfGroup<T>[] {
+  const known = new Map(shelves.map((shelf) => [shelf.id, shelf]))
+  const assigned = new Map<string, T[]>()
+  const unassigned: T[] = []
+
+  for (const folder of folders) {
+    const shelfId = folder.folder_bookshelf_id?.trim() ?? ''
+    if (shelfId && known.has(shelfId)) {
+      const list = assigned.get(shelfId) ?? []
+      list.push(folder)
+      assigned.set(shelfId, list)
+    } else {
+      unassigned.push(folder)
+    }
+  }
+
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name, 'ko')
+  const ordered = [...shelves].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+  const result: FolderBookshelfGroup<T>[] = []
+
+  for (const shelf of ordered) {
+    const items = assigned.get(shelf.id) ?? []
+    if (!keepEmpty && items.length === 0) continue
+    result.push({
+      id: shelf.id,
+      name: shelf.name,
+      folders: [...items].sort(byName),
+    })
+  }
+
+  if (unassigned.length > 0) {
+    result.push({
+      id: SOURCE_SHELF_NONE_KEY,
+      name: SOURCE_SHELF_NONE,
+      folders: [...unassigned].sort(byName),
     })
   }
 

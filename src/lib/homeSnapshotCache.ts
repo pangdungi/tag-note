@@ -25,6 +25,13 @@ function cacheKey(userId: string): string {
   return `${KEY_PREFIX}${CACHE_VERSION}:${userId}`
 }
 
+/** 지금 이 탭에 로그인된 사용자. 로그아웃 뒤 늦은 저장이 이전 계정을 다시 넣지 못하게 한다. */
+let snapshotOwnerId: string | null = null
+
+export function setHomeSnapshotOwner(userId: string | null): void {
+  snapshotOwnerId = userId
+}
+
 function isCountMap(value: unknown): value is Record<string, number> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -57,6 +64,7 @@ export function writeHomeSnapshotCache(
   userId: string,
   data: Omit<HomeSnapshotCache, 'v' | 'cachedAt'>,
 ): void {
+  if (!userId || snapshotOwnerId !== userId) return
   try {
     const payload: HomeSnapshotCache = {
       v: CACHE_VERSION,
@@ -70,6 +78,7 @@ export function writeHomeSnapshotCache(
 }
 
 export function clearHomeSnapshotCache(userId?: string): void {
+  if (!userId || snapshotOwnerId === userId) snapshotOwnerId = null
   try {
     if (userId) {
       sessionStorage.removeItem(cacheKey(userId))

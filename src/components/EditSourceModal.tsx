@@ -15,12 +15,15 @@ import { ConfirmModal } from './ConfirmModal'
 import {
   countNotesForSource,
   createBookshelf,
+  deleteBookshelf,
   deleteSourceKeepNotes,
   moveNotesToSource,
+  updateBookshelf,
   updateSource,
   type BookshelfRow,
   type SourceRow,
 } from '../lib/notesApi'
+import { BookshelfManageModal } from './BookshelfManageModal'
 import {
   fileToSpineImage,
   readClipboardSpineImage,
@@ -31,6 +34,8 @@ import {
   resolveSourceCoverUrl,
   resolveSourceSpineUrl,
 } from '../lib/bookCatalogServer'
+import { localSpineStoragePath } from '../lib/sourceSpineStorage'
+import { useCachedStorageSpine } from '../lib/bookImageCache'
 import { SourceBookColorField } from './SourceBookColorField'
 import { SourceLifeBookField } from './SourceLifeBookField'
 import { SourceRatingReviewFields } from './SourceRatingReviewFields'
@@ -67,6 +72,7 @@ type Props = {
   userId?: string | null
   bookshelves: BookshelfRow[]
   onBookshelvesChange?: (shelves: BookshelfRow[]) => void
+  onBookshelfRemoved?: (bookshelfId: string) => void
   onSourceUpdated: (row: SourceRow) => void
   onSourceDeleted: (sourceId: string) => void
   onNotesMovedToSource?: (
@@ -95,6 +101,7 @@ export function EditSourceModal({
   userId = null,
   bookshelves,
   onBookshelvesChange,
+  onBookshelfRemoved,
   onSourceUpdated,
   onSourceDeleted,
   onNotesMovedToSource,
@@ -103,7 +110,6 @@ export function EditSourceModal({
 }: Props) {
   const titleId = useId()
   const categoryId = useId()
-  const shelfAddId = useId()
   const spineFileInputRef = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState(SOURCE_CATEGORY_UNCategorized)
@@ -114,12 +120,25 @@ export function EditSourceModal({
   const [initialBookshelfId, setInitialBookshelfId] = useState<string | null>(
     null,
   )
-  const [addingShelf, setAddingShelf] = useState(false)
-  const [newShelfName, setNewShelfName] = useState('')
-  const [shelfSaving, setShelfSaving] = useState(false)
+  const [shelfManageOpen, setShelfManageOpen] = useState(false)
   const [spineImage, setSpineImage] = useState<SourceSpineImageData | null>(
     null,
   )
+  const spinePreviewIsLocal =
+    spineImage?.url.startsWith('data:') || spineImage?.url.startsWith('blob:')
+  const storageSpinePath = spinePreviewIsLocal
+    ? null
+    : localSpineStoragePath(source ?? {})
+  const cachedSpineUrl = useCachedStorageSpine(
+    storageSpinePath,
+    storageSpinePath ? (spineImage?.url ?? null) : null,
+    source?.spine_file_updated_at ?? null,
+  )
+  const spinePreviewUrl = spinePreviewIsLocal
+    ? (spineImage?.url ?? null)
+    : storageSpinePath
+      ? cachedSpineUrl
+      : (spineImage?.url ?? null)
   const [spineRemoved, setSpineRemoved] = useState(false)
   const [initialSpine, setInitialSpine] = useState<SourceSpineImageData | null>(
     null,
@@ -188,9 +207,7 @@ export function EditSourceModal({
       setInitialCategory(nextCategory)
       setBookshelfId(source.bookshelf_id ?? null)
       setInitialBookshelfId(source.bookshelf_id ?? null)
-      setAddingShelf(false)
-      setNewShelfName('')
-      setShelfSaving(false)
+      setShelfManageOpen(false)
       setSpineImage(existing)
       setInitialSpine(existing)
       setSpineRemoved(false)
@@ -254,40 +271,6 @@ export function EditSourceModal({
       setPasteBusy(false)
     }
   }, [applySpineImage])
-
-  const handleCreateShelf = useCallback(async () => {
-    if (!userId || shelfSaving) return
-    const name = newShelfName.trim()
-    if (!name) {
-      setError('책장 이름을 입력하세요.')
-      return
-    }
-    setShelfSaving(true)
-    setError(null)
-    try {
-      const row = await createBookshelf(userId, name)
-      onBookshelvesChange?.(
-        [...bookshelves, row].sort((a, b) =>
-          a.name.localeCompare(b.name, 'ko'),
-        ),
-      )
-      setBookshelfId(row.id)
-      setNewShelfName('')
-      setAddingShelf(false)
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : '책장을 만들지 못했습니다.',
-      )
-    } finally {
-      setShelfSaving(false)
-    }
-  }, [
-    userId,
-    shelfSaving,
-    newShelfName,
-    bookshelves,
-    onBookshelvesChange,
-  ])
 
   const handleSpineFile = useCallback(
     async (file: File | null | undefined) => {
@@ -415,7 +398,6 @@ export function EditSourceModal({
                   placeholder="출처 이름"
                   autoComplete="off"
                   spellCheck={false}
-                  autoFocus
                 />
               </div>
 
@@ -441,52 +423,15 @@ export function EditSourceModal({
                   <button
                     type="button"
                     className="source-shelf-add-toggle"
-                    disabled={saving || pasteBusy || shelfSaving}
-                    onClick={() => {
-                      setAddingShelf((open) => !open)
-                      setError(null)
-                    }}
+                    disabled={saving || pasteBusy || !userId}
+                    onClick={() => setShelfManageOpen(true)}
                   >
-                    책장 추가
+                    책장 관리
                   </button>
                 </div>
-                {addingShelf ? (
-                  <div className="source-shelf-add-row">
-                    <input
-                      id={shelfAddId}
-                      type="text"
-                      className="composer-source"
-                      value={newShelfName}
-                      onChange={(e) => setNewShelfName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault()
-                          void handleCreateShelf()
-                        }
-                      }}
-                      placeholder="책장 이름"
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={saving || pasteBusy || shelfSaving}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn--emphasis"
-                      disabled={
-                        saving ||
-                        pasteBusy ||
-                        shelfSaving ||
-                        !newShelfName.trim()
-                      }
-                      onClick={() => void handleCreateShelf()}
-                    >
-                      {shelfSaving ? '추가 중…' : '추가'}
-                    </button>
-                  </div>
-                ) : null}
-                {bookshelves.length === 0 && !addingShelf ? (
+                {bookshelves.length === 0 ? (
                   <p className="composer-field-hint">
-                    책장을 추가한 다음 이름을 누르면 이 책이 그 책장에 들어갑니다.
+                    책장 관리에서 책장을 만든 다음, 이름을 누르면 이 책이 그 책장에 들어갑니다.
                   </p>
                 ) : (
                   <div className="source-shelf-chips" role="list">
@@ -500,7 +445,7 @@ export function EditSourceModal({
                           className={`source-shelf-chip${
                             selected ? ' source-shelf-chip--selected' : ''
                           }`}
-                          disabled={saving || pasteBusy || shelfSaving}
+                          disabled={saving || pasteBusy}
                           aria-pressed={selected}
                           onClick={() =>
                             setBookshelfId(selected ? null : shelf.id)
@@ -530,13 +475,13 @@ export function EditSourceModal({
                 {pasteBusy ? (
                   <p className="notes-hint source-spine-edit-status">이미지 처리 중…</p>
                 ) : null}
-                {spineImage ? (
+                {spineImage && spinePreviewUrl ? (
                   <div
                     className="source-spine-edit-preview"
                     style={previewStyle}
                   >
                     <img
-                      src={spineImage.url}
+                      src={spinePreviewUrl}
                       alt={`${displaySourceTitle(title)} 북스파인`}
                       width={spineImage.width}
                       height={spineImage.height}
@@ -665,7 +610,7 @@ export function EditSourceModal({
               disabled={deleteConfirmOpen || saving || moving}
               onClick={() => setDeleteConfirmOpen(true)}
             >
-              출처 삭제
+              삭제
             </button>
             <button
               type="button"
@@ -823,6 +768,25 @@ export function EditSourceModal({
           })()
         }}
       />
+      {userId ? (
+        <BookshelfManageModal
+          open={shelfManageOpen}
+          userId={userId}
+          bookshelves={bookshelves}
+          deleteHint="이 책장만 지웁니다. 들어 있던 책은 그대로 남고, 이 책장에만 속하지 않게 됩니다."
+          onClose={() => setShelfManageOpen(false)}
+          onBookshelvesChange={(shelves) => onBookshelvesChange?.(shelves)}
+          onBookshelfRemoved={(bookshelfIdRemoved) => {
+            setBookshelfId((current) =>
+              current === bookshelfIdRemoved ? null : current,
+            )
+            onBookshelfRemoved?.(bookshelfIdRemoved)
+          }}
+          createShelf={createBookshelf}
+          updateShelf={updateBookshelf}
+          deleteShelf={deleteBookshelf}
+        />
+      ) : null}
     </>
   )
 }

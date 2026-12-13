@@ -15,7 +15,7 @@ import type { HomeBrowseNavId } from '../components/HomeBrowseNav'
 import { HomeHubScreen } from '../components/HomeHubScreen'
 import { PinnedNotesBoard } from '../components/PinnedNotesBoard'
 import { HomeFolderFileView } from '../components/HomeFolderFileView'
-import { FolderMemosView, FolderPageTabHead } from '../components/FolderMemosView'
+import { FolderMemosView } from '../components/FolderMemosView'
 import {
   FolderScrollWithTagJump,
   jumpTagsAttr,
@@ -44,6 +44,7 @@ import {
   fetchNotesForDateKey,
   fetchSources,
   fetchBookshelves,
+  fetchFolderBookshelves,
   updateSource,
   type BookshelfRow,
   fetchSourceDistinctTagCounts,
@@ -123,6 +124,7 @@ import {
   bookStandingHeightMm,
   createSourceViewNoneRow,
   displaySourceTitle,
+  groupFoldersByBookshelf,
   groupSourcesByBookshelf,
   groupSourcesByCategory,
   isLifeBookShelfKey,
@@ -157,11 +159,14 @@ import { isSupabaseConfigured } from '../lib/supabase'
 import { AccountModal } from '../components/AccountModal'
 import tagIconUrl from '../assets/tag-icon.png'
 import searchGlassIconUrl from '../assets/search-glass-icon.png'
-import bookAddIconUrl from '../assets/book-add-icon.png'
+import bookAddIconUrl from '../assets/book-add-icon.svg'
 import noteAddIconUrl from '../assets/note-add-icon.png'
 import homeMenuIconUrl from '../assets/home-menu-icon.png'
 import folderDockIconUrl from '../assets/home-hub-icon-folder.png'
+import tagViewDockIconUrl from '../assets/tag-view-dock-icon.png'
 import backIconUrl from '../assets/back-icon.png'
+import memoViewScrollIconUrl from '../assets/memo-view-scroll.svg'
+import memoViewKkamjiIconUrl from '../assets/memo-view-kkamji.svg'
 
 import userCircleIconUrl from '../assets/user-circle-icon.png'
 
@@ -172,8 +177,8 @@ const LINKS_VIEW_TABS = [
 ] as const
 
 const BOOKS_MEMO_VIEW_TABS = [
-  { id: 'scroll', label: '스크롤' },
-  { id: 'page', label: '깜지' },
+  { id: 'scroll', label: '스크롤', icon: memoViewScrollIconUrl },
+  { id: 'page', label: '깜지', icon: memoViewKkamjiIconUrl },
 ] as const
 
 type BooksMemoViewMode = 'page' | 'scroll'
@@ -753,8 +758,6 @@ function NoteBoardSheetMemoCell({
 
 function NoteBoardSheetGroup({
   group,
-  tagCatalog,
-  hideTagIds,
   sourceCatalog,
   onView,
   onTagFilter,
@@ -808,23 +811,20 @@ function NoteBoardSheetGroup({
       <article className="note-board-card note-board-card--parent-sheet note-board-card--parent-sheet-group">
         <table className="note-board-sheet-table">
           <tbody>
-            {notes.map((note) => {
-              const rowTags = getVisibleSheetTags(
-                note,
-                tagCatalog,
-                hideTagIds,
-              )
-              return (
+            {notes.map((note, index) => (
                 <tr key={note.id} className="note-board-sheet-body-row">
-                  <td
-                    className="note-board-sheet-tags-cell"
-                    valign="top"
-                  >
-                    <NoteBoardSheetTagLine
-                      tags={rowTags}
-                      onTagFilter={onTagFilter}
-                    />
-                  </td>
+                  {index === 0 ? (
+                    <td
+                      className="note-board-sheet-tags-cell"
+                      valign="top"
+                      rowSpan={notes.length}
+                    >
+                      <NoteBoardSheetTagLine
+                        tags={tags}
+                        onTagFilter={onTagFilter}
+                      />
+                    </td>
+                  ) : null}
                   <td className="note-board-sheet-memo-cell" valign="top">
                     <NoteBoardSheetMemoCell
                       note={note}
@@ -837,8 +837,7 @@ function NoteBoardSheetGroup({
                     />
                   </td>
                 </tr>
-              )
-            })}
+              ))}
           </tbody>
         </table>
       </article>
@@ -940,7 +939,6 @@ function InlineRailNotesPanel({
       restNotes,
       tagCatalog,
       sheetHiddenTagIds,
-      sheetFolderMode,
     )
   }, [
     sheetGroupByTag,
@@ -1463,6 +1461,7 @@ export function HomePage() {
   )
   const [allSources, setAllSources] = useState<SourceRow[]>([])
   const [bookshelves, setBookshelves] = useState<BookshelfRow[]>([])
+  const [folderBookshelves, setFolderBookshelves] = useState<BookshelfRow[]>([])
   const [notes, setNotes] = useState<NoteWithTags[]>([])
   const [tagMemoCountById, setTagMemoCountById] = useState<
     Record<string, number>
@@ -1807,26 +1806,31 @@ export function HomePage() {
   }, [invalidateTagPullRequests])
 
   const fetchHomeSnapshotEssential = useCallback(async () => {
-    const [tags, links, folderSources, notePage, shelves] = await Promise.all([
-      fetchTags(),
-      fetchTagParentLinks(),
-      fetchFolderSourceLinks(),
-      fetchNotesPage(),
-      fetchBookshelves(),
-    ])
+    const [tags, links, folderSources, notePage, shelves, folderShelves] =
+      await Promise.all([
+        fetchTags(),
+        fetchTagParentLinks(),
+        fetchFolderSourceLinks(),
+        fetchNotesPage(),
+        fetchBookshelves(),
+        fetchFolderBookshelves(),
+      ])
     return {
       tags,
       tagParentLinks: links,
       folderSourceLinks: folderSources,
       notes: notePage.notes,
       bookshelves: shelves,
+      folderBookshelves: folderShelves,
     }
   }, [])
 
   const loadSourcesCatalog = useCallback(async (uid: string) => {
     try {
       const sources = await fetchSources()
+      if (bootstrappedUserIdRef.current !== uid) return
       const { rows, changed } = await hydrateSourceBookColors(sources)
+      if (bootstrappedUserIdRef.current !== uid) return
       const merged = mergeSourceRows(allSourcesRef.current, rows)
       allSourcesRef.current = merged
       setAllSources(merged)
@@ -1876,6 +1880,7 @@ export function HomePage() {
           fetchSourceDistinctTagCounts(),
           fetchUntaggedMemoCount(),
         ])
+        if (bootstrappedUserIdRef.current !== uid) return
         setTagMemoCountById(tagMemoCounts)
         setParentTreeMemoCountById(parentTreeMemoCounts)
         setSourceTagCountById(sourceTagCounts)
@@ -1917,12 +1922,15 @@ export function HomePage() {
           folderSourceLinks: folderSources,
           notes: noteRows,
           bookshelves: shelves,
+          folderBookshelves: folderShelves,
         } = await fetchHomeSnapshotEssential()
+        if (bootstrappedUserIdRef.current !== uid) return
         setAllTags(tags)
         setTagParentLinks(links)
         setFolderSourceLinks(folderSources)
         folderSourceLinksRef.current = folderSources
         setBookshelves(shelves)
+        setFolderBookshelves(folderShelves)
         setNotes(noteRows)
         if (!opts?.background) {
           setSourceNotesHasMore(false)
@@ -2659,9 +2667,23 @@ export function HomePage() {
   useEffect(() => {
     const uid = user?.id ?? null
     if (!uid) {
+      bootstrappedUserIdRef.current = null
+      homeDataInitialLoadDoneRef.current = false
+      allSourcesRef.current = []
+      setAllTags([])
+      setTagParentLinks([])
+      setAllSources([])
+      setNotes([])
+      setPinnedNotes([])
+      setBookshelves([])
+      setFolderBookshelves([])
+      setFolderSourceLinks([])
+      setTagMemoCountById({})
+      setParentTreeMemoCountById({})
+      setSourceTagCountById({})
+      setUntaggedMemoCount(0)
       setLoading(false)
       setHomeDataReady(false)
-      bootstrappedUserIdRef.current = null
       return
     }
 
@@ -4340,6 +4362,15 @@ export function HomePage() {
     )
   }, [parentTagsForRail, folderListQuery])
 
+  const folderShelfGroups = useMemo(() => {
+    if (folderBookshelves.length === 0) return null
+    return groupFoldersByBookshelf(
+      foldersForFileView,
+      folderBookshelves,
+      false,
+    )
+  }, [folderBookshelves, foldersForFileView, folderListQuery])
+
   const booksParentRailLocked = Boolean(
     homeBrowseNav === 'books' && booksRailExpandedParentId,
   )
@@ -4732,6 +4763,9 @@ export function HomePage() {
 
   /** 폴더 목록 — 메뉴·검색·폴더 추가·메모 추가를 같은 하단 막대에 둠 */
   const showFolderDock = showFolderListSearch
+
+  /** 태그 뷰 — 홈·검색·메모 추가를 같은 하단 막대에 둠. 태그 메모 화면도 같은 막대. */
+  const showTagDock = homeBrowseNav === 'tags' && !showBootstrap
 
   const selectedOpenSpineId = useMemo(() => {
     if (homeBrowseNav === 'books') return booksRailExpandedParentId
@@ -5181,7 +5215,7 @@ export function HomePage() {
             }}
             sheetLayout
             sheetFolderMode
-            emptyHint="고정한 메모가 없어요. 메모를 연 뒤 수정에서 고정하기를 켜 주세요."
+            emptyHint="고정한 메모가 없어요."
           />
         </PinnedNotesBoard>
       ) : homeHubOpen ? (
@@ -5203,7 +5237,7 @@ export function HomePage() {
         {!showBootstrap ? (
           <header className="home-top-chrome">
             <div className="home-top-chrome-start">
-              {showShelfDock || showFolderDock ? null : (
+              {showShelfDock || showFolderDock || showTagDock ? null : (
               <button
                 type="button"
                 className={
@@ -5264,21 +5298,6 @@ export function HomePage() {
                 )}
               </button>
               )}
-              {showFolderListSearch && folderListSearchOpen ? (
-                <div className="home-folder-list-search">
-                  <input
-                    ref={folderListSearchRef}
-                    type="search"
-                    className="home-folder-list-search-input"
-                    value={folderListQuery}
-                    onChange={(e) => setFolderListQuery(e.target.value)}
-                    placeholder="폴더 이름"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-label="폴더 이름 검색"
-                  />
-                </div>
-              ) : null}
             </div>
             {showLinksViewModeTabs ? (
               <div className="home-top-chrome-center">
@@ -5308,7 +5327,7 @@ export function HomePage() {
               </div>
             ) : null}
             <div className="home-top-chrome-end">
-              {showShelfDock || showFolderDock ? null : (
+              {showShelfDock || showFolderDock || showTagDock ? null : (
               <HomeQuickActionButtons
                 canUseCompose={canUseCompose}
                 addNoteOpen={addNoteOpen}
@@ -5409,6 +5428,25 @@ export function HomePage() {
             </button>
             <button
               type="button"
+              className="shelf-dock-btn"
+              aria-label="태그 뷰"
+              title="태그 뷰"
+              onClick={() => {
+                setFolderListSearchOpen(false)
+                setFolderListQuery('')
+                selectBrowseNav('tags')
+              }}
+            >
+              <img
+                src={tagViewDockIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
               className={`shelf-dock-btn${
                 folderListSearchOpen ? ' shelf-dock-btn--active' : ''
               }`}
@@ -5466,12 +5504,72 @@ export function HomePage() {
           </div>
         ) : null}
 
-        {showBooksMemoViewTabs &&
-        booksMemoViewMode === 'scroll' &&
-        homeBrowseNav === 'links' &&
-        selectedSource ? (
+        {showTagDock ? (
+          <div className="shelf-dock" role="toolbar" aria-label="태그">
+            <button
+              type="button"
+              className="shelf-dock-btn"
+              aria-label={tagViewDrillDown ? '이전 화면으로' : '폴더 뷰로 돌아가기'}
+              title="뒤로"
+              onClick={() => {
+                if (tagViewDrillDown) goBackToTagList()
+                else selectBrowseNav('books')
+              }}
+            >
+              <img
+                src={backIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className={`shelf-dock-btn${
+                searchOpen || hasActiveSearch ? ' shelf-dock-btn--active' : ''
+              }`}
+              aria-label={searchOpen || hasActiveSearch ? '검색 닫기' : '검색 열기'}
+              title={searchOpen || hasActiveSearch ? '검색 닫기' : '검색'}
+              disabled={!canUseCompose}
+              onClick={() => toggleSearch()}
+            >
+              <img
+                src={searchGlassIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className={`shelf-dock-btn${
+                addNoteOpen ? ' shelf-dock-btn--active' : ''
+              }`}
+              aria-label="메모 추가"
+              title="메모 추가"
+              disabled={!canUseCompose}
+              onClick={() => toggleAddNote()}
+            >
+              <img
+                src={noteAddIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+          </div>
+        ) : null}
+
+        {showBooksMemoViewTabs ? (
           <h2 className="home-folder-open-title">
-            {displaySourceTitle(selectedSource.title)}
+            {homeBrowseNav === 'links'
+              ? displaySourceTitle(selectedSource?.title ?? '')
+              : selectedTag
+                ? displayTagName(selectedTag.name)
+                : '폴더'}
           </h2>
         ) : null}
 
@@ -5870,6 +5968,24 @@ export function HomePage() {
                         else tagSpineSlotRefs.current.delete(id)
                       }}
                       onSelect={toggleTagSelect}
+                      onEdit={
+                        canUseCompose
+                          ? (tagId) => {
+                              const tag = allTags.find((row) => row.id === tagId)
+                              if (!tag) return
+                              setRailEditingSource(null)
+                              setRailEditingTag(null)
+                              setRailEditingParentTag(null)
+                              if (
+                                isBooksRailParentTag(tag, allTags, tagParentLinks)
+                              ) {
+                                setRailEditingParentTag(tag)
+                              } else {
+                                setRailEditingTag(tag)
+                              }
+                            }
+                          : undefined
+                      }
                     />
                     <div
                       className="tag-view-split-notes"
@@ -5939,6 +6055,7 @@ export function HomePage() {
                     notes={notesForSelectedSource}
                     tagCatalog={tagCatalogMap}
                     resetKey={selectedSourceId}
+                    binderEdge
                   >
                       <InlineRailNotesPanel
                         tagLabel={
@@ -5970,11 +6087,7 @@ export function HomePage() {
                     focusNoteId={focusMemoId}
                     onFocusNoteConsumed={clearFocusMemoId}
                     sourceId={selectedSourceId}
-                    titleLabel={
-                      selectedSource
-                        ? displaySourceTitle(selectedSource.title)
-                        : '도서'
-                    }
+                    folderTab
                     emptyHint={
                       isSourceViewNoneId(selectedSourceId)
                         ? '출처가 없는 메모가 아직 없습니다.'
@@ -6192,22 +6305,7 @@ export function HomePage() {
                   tagCatalog={tagCatalogMap}
                   hideTagIds={[booksRailExpandedParentId]}
                   resetKey={booksRailExpandedParentId}
-                  header={
-                    <FolderPageTabHead
-                      title={
-                        selectedTag ? displayTagName(selectedTag.name) : '폴더'
-                      }
-                      onEditFolder={
-                        canUseCompose && selectedTag
-                          ? () => {
-                              setRailEditingSource(null)
-                              setRailEditingTag(null)
-                              setRailEditingParentTag(selectedTag)
-                            }
-                          : undefined
-                      }
-                    />
-                  }
+                  binderEdge
                 >
                     <InlineRailNotesPanel
                       tagLabel={
@@ -6239,9 +6337,6 @@ export function HomePage() {
                   onFocusNoteConsumed={clearFocusMemoId}
                   folderTagId={booksRailExpandedParentId}
                   folderTab
-                  titleLabel={
-                    selectedTag ? displayTagName(selectedTag.name) : '폴더'
-                  }
                   hasMore={tagNotesHasMore}
                   loadingMore={tagNotesLoadingMore}
                   tagCatalog={tagCatalogMap}
@@ -6249,34 +6344,48 @@ export function HomePage() {
                   onLoadMore={() => void loadMoreTagNotes()}
                   onEnsureNoteBody={hydrateNoteBody}
                   onEdit={canUseCompose ? openEditNote : undefined}
-                  onEditFolder={
-                    canUseCompose && selectedTag
-                      ? () => {
-                          setRailEditingSource(null)
-                          setRailEditingTag(null)
-                          setRailEditingParentTag(selectedTag)
-                        }
-                      : undefined
-                  }
                   onTagFilter={openTagViewFromNote}
                   onSourceFilter={filterBySourceFromCard}
                 />
               ) : (
-                <HomeFolderFileView
-                  folders={foldersForFileView}
-                  emptyHint={
-                    folderListQuery.trim()
-                      ? '맞는 폴더가 없습니다.'
-                      : undefined
-                  }
-                  memoCounts={parentTreeMemoCounts}
-                  scrollRef={parentTagRailScrollRef}
-                  slotRef={(folderId, el) => {
-                    if (el) tagSpineSlotRefs.current.set(folderId, el)
-                    else tagSpineSlotRefs.current.delete(folderId)
-                  }}
-                  onSelectFolder={(folderId) => toggleTagSelect(folderId)}
-                />
+                <>
+                  {folderListSearchOpen ? (
+                    <div className="links-shelf-search">
+                      <HomeInlineSearchField
+                        inputRef={folderListSearchRef}
+                        value={folderListQuery}
+                        onChange={setFolderListQuery}
+                        placeholder="폴더 이름"
+                        ariaLabel="폴더 이름 검색"
+                      />
+                    </div>
+                  ) : null}
+                  <HomeFolderFileView
+                    folders={foldersForFileView}
+                    shelves={folderShelfGroups}
+                    emptyHint={
+                      folderListQuery.trim()
+                        ? '맞는 폴더가 없습니다.'
+                        : undefined
+                    }
+                    memoCounts={parentTreeMemoCounts}
+                    scrollRef={parentTagRailScrollRef}
+                    slotRef={(folderId, el) => {
+                      if (el) tagSpineSlotRefs.current.set(folderId, el)
+                      else tagSpineSlotRefs.current.delete(folderId)
+                    }}
+                    onOpenFolder={enterFolderView}
+                    onEditFolder={
+                      canUseCompose
+                        ? (folder) => {
+                            setRailEditingTag(null)
+                            setRailEditingSource(null)
+                            setRailEditingParentTag(folder)
+                          }
+                        : undefined
+                    }
+                  />
+                </>
               )}
             </section>
           ) : null}
@@ -6300,16 +6409,6 @@ export function HomePage() {
 
           {!showBootstrap && showTagViewDetail ? (
             <header className="tag-view-detail-head" aria-label="태그 메모">
-              <button
-                type="button"
-                className="tag-view-detail-back"
-                onClick={() => goBackToTagList()}
-              >
-                <span className="tag-view-detail-back-icon" aria-hidden="true">
-                  ←
-                </span>
-                태그 목록
-              </button>
               <div className="tag-view-detail-title-wrap">
                 <div className="tag-view-detail-title-row">
                   <h2 className="tag-view-detail-title">{tagViewDetailLabel}</h2>
@@ -6493,7 +6592,6 @@ export function HomePage() {
         onBulkMainTagApplied={applyBulkMainTagApplied}
         onTagDeleted={applyTagDeleted}
         onAfterTagDeleted={syncTagsAfterDelete}
-        onTagsPromoted={applyTagPromoted}
         onTagError={(message) => setSaveError(message)}
         onSyncFromServer={syncAllFromServer}
         onSourcesChanged={refreshSourcesInUse}
@@ -6520,6 +6618,18 @@ export function HomePage() {
         tagParentLinks={tagParentLinks}
         sources={allSources}
         folderSourceLinks={folderSourceLinks}
+        bookshelves={folderBookshelves}
+        userId={user?.id ?? null}
+        onBookshelvesChange={setFolderBookshelves}
+        onBookshelfRemoved={(bookshelfId) => {
+          setAllTags((prev) =>
+            prev.map((row) =>
+              row.folder_bookshelf_id === bookshelfId
+                ? { ...row, folder_bookshelf_id: null }
+                : row,
+            ),
+          )
+        }}
         onClose={() => setRailEditingParentTag(null)}
         onTagUpdated={applyTagUpdated}
         onTagDeleted={applyTagDeleted}
@@ -6544,6 +6654,7 @@ export function HomePage() {
           open={addBookModalOpen}
           userId={user.id}
           allSources={allSources}
+          bookshelves={bookshelves}
           onClose={() => setAddBookModalOpen(false)}
           onCreated={applySourceCreated}
           onError={(message) => setSaveError(message)}
@@ -6557,6 +6668,15 @@ export function HomePage() {
         userId={user?.id ?? null}
         bookshelves={bookshelves}
         onBookshelvesChange={setBookshelves}
+        onBookshelfRemoved={(bookshelfId) => {
+          setAllSources((prev) =>
+            prev.map((row) =>
+              row.bookshelf_id === bookshelfId
+                ? { ...row, bookshelf_id: null }
+                : row,
+            ),
+          )
+        }}
         onClose={() => setRailEditingSource(null)}
         onSourceUpdated={applySourceUpdated}
         onSourceDeleted={applySourceDeleted}

@@ -24,7 +24,11 @@ import {
   SubscriptionFetchTimeoutError,
 } from '../lib/subscriptionsApi'
 import { applyAppFontToDocument } from '../lib/appFont'
-import { clearHomeSnapshotCache } from '../lib/homeSnapshotCache'
+import {
+  clearHomeSnapshotCache,
+  setHomeSnapshotOwner,
+} from '../lib/homeSnapshotCache'
+import { clearAdminUnlock } from '../lib/adminAccess'
 import { AuthContext } from './auth-context'
 
 function isLocalAppHostname(): boolean {
@@ -101,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSubscription(null)
         setSession(null)
         clearHomeSnapshotCache()
+        clearAdminUnlock()
         applyAppFontToDocument()
         return
       }
@@ -126,6 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sub = await fetchUserSubscription(next.user.id, next.access_token)
       } catch (e) {
         if (e instanceof SubscriptionFetchTimeoutError) {
+          setHomeSnapshotOwner(next.user.id)
           setSubscription(null)
           setSession(next)
           applyAppFontToDocument()
@@ -151,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
 
+      setHomeSnapshotOwner(next.user.id)
       setSubscription(sub)
       setSession(next)
       applyAppFontToDocument()
@@ -524,13 +531,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
-    const uid = session?.user?.id
-    await supabase.auth.signOut()
-    if (uid) clearHomeSnapshotCache(uid)
+    clearHomeSnapshotCache()
+    clearAdminUnlock()
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
+    if (error) {
+      console.warn('[태그노트] 로그아웃 서버 응답 실패, 이 브라우저 세션을 지웁니다.', error)
+      const auth = supabase.auth as unknown as {
+        _removeSession?: () => Promise<void>
+      }
+      try {
+        await auth._removeSession?.()
+      } catch {
+        /* 메모리 세션이 없어도 저장소는 지운다 */
+      }
+      try {
+        const keys: string[] = []
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const key = localStorage.key(i)
+          if (key?.startsWith('sb-')) keys.push(key)
+        }
+        keys.forEach((key) => localStorage.removeItem(key))
+      } catch {
+        /* ignore */
+      }
+    }
+    clearHomeSnapshotCache()
+    clearAdminUnlock()
     setSubscription(null)
     setSession(null)
     applyAppFontToDocument()
-  }, [session])
+  }, [])
 
   const refreshSubscription = useCallback(async () => {
     const uid = session?.user?.id

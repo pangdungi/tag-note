@@ -8,7 +8,11 @@ import {
   sourceIdsForFolder,
   syncFolderSources,
   syncParentTagChildren,
-  updateTag,
+  createFolderBookshelf,
+  deleteFolderBookshelf,
+  updateFolderBookshelf,
+  updateParentFolder,
+  type BookshelfRow,
   type FolderSourceLink,
   type SourceRow,
   type TagParentLink,
@@ -22,6 +26,7 @@ import {
   normalizeTagInput,
 } from '../lib/tagUtils'
 import { displaySourceTitle } from '../lib/sourceUtils'
+import { BookshelfManageModal } from './BookshelfManageModal'
 
 type Props = {
   open: boolean
@@ -31,6 +36,10 @@ type Props = {
   tagParentLinks: TagParentLink[]
   sources: SourceRow[]
   folderSourceLinks: FolderSourceLink[]
+  bookshelves: BookshelfRow[]
+  userId: string | null
+  onBookshelvesChange?: (rows: BookshelfRow[]) => void
+  onBookshelfRemoved?: (bookshelfId: string) => void
   onTagUpdated: (row: TagRow) => void
   onTagDeleted: (payload: { tagId: string; deletedNoteIds: string[] }) => void
   onChildrenSynced?: (payload: {
@@ -154,6 +163,10 @@ export function EditParentTagModal({
   tagParentLinks,
   sources,
   folderSourceLinks,
+  bookshelves,
+  userId,
+  onBookshelvesChange,
+  onBookshelfRemoved,
   onTagUpdated,
   onTagDeleted,
   onChildrenSynced,
@@ -167,6 +180,9 @@ export function EditParentTagModal({
   const pickSearchId = useId()
   const sourceSearchId = useId()
   const [name, setName] = useState('')
+  const [bookshelfId, setBookshelfId] = useState<string | null>(null)
+  const [initialBookshelfId, setInitialBookshelfId] = useState<string | null>(null)
+  const [shelfManageOpen, setShelfManageOpen] = useState(false)
   const [selectedChildIds, setSelectedChildIds] = useState<string[]>([])
   const [initialChildIds, setInitialChildIds] = useState<string[]>([])
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([])
@@ -225,6 +241,9 @@ export function EditParentTagModal({
     const sourceIds = sourceIdsForFolder(tag.id, folderSourceLinks)
     startTransition(() => {
       setName(tag.name)
+      setBookshelfId(tag.folder_bookshelf_id ?? null)
+      setInitialBookshelfId(tag.folder_bookshelf_id ?? null)
+      setShelfManageOpen(false)
       setSelectedChildIds(childIds)
       setInitialChildIds(childIds)
       setSelectedSourceIds(sourceIds)
@@ -241,10 +260,12 @@ export function EditParentTagModal({
   if (!open || !tag) return null
 
   const nameChanged = normalizeTagInput(name) !== normalizeTagInput(tag.name)
+  const bookshelfChanged = (bookshelfId ?? null) !== (initialBookshelfId ?? null)
   const childrenChanged = !sameIdSet(selectedChildIds, initialChildIds)
   const sourcesChanged = !sameIdSet(selectedSourceIds, initialSourceIds)
   const canSave =
     (normalizeTagInput(name).length > 0 && nameChanged) ||
+    bookshelfChanged ||
     childrenChanged ||
     sourcesChanged
 
@@ -302,14 +323,55 @@ export function EditParentTagModal({
                   placeholder="폴더 이름"
                   autoComplete="off"
                   spellCheck={false}
-                  autoFocus
                 />
+              </div>
+
+              <div className="composer-field">
+                <div className="composer-label-row">
+                  <span className="composer-label">책장</span>
+                  <button
+                    type="button"
+                    className="source-shelf-add-toggle"
+                    disabled={saving || !userId}
+                    onClick={() => setShelfManageOpen(true)}
+                  >
+                    책장 관리
+                  </button>
+                </div>
+                {bookshelves.length === 0 ? (
+                  <p className="composer-field-hint">
+                    책장 관리에서 책장을 만든 다음, 이름을 누르면 이 폴더가 그 책장에 들어갑니다.
+                  </p>
+                ) : (
+                  <div className="source-shelf-chips" role="list">
+                    {bookshelves.map((shelf) => {
+                      const selected = bookshelfId === shelf.id
+                      return (
+                        <button
+                          key={shelf.id}
+                          type="button"
+                          role="listitem"
+                          className={`source-shelf-chip${
+                            selected ? ' source-shelf-chip--selected' : ''
+                          }`}
+                          disabled={saving}
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setBookshelfId(selected ? null : shelf.id)
+                          }
+                        >
+                          {shelf.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="edit-parent-tag-columns">
               <FolderPickSection
-                title="하위 태그"
+                title="하위 태그 추가"
                 emptyLabel="없음"
                 searchLabel="하위 태그 검색"
                 searchPlaceholder="태그 이름 검색"
@@ -326,7 +388,7 @@ export function EditParentTagModal({
                 }}
               />
               <FolderPickSection
-                title="출처"
+                title="출처 추가"
                 emptyLabel="없음"
                 searchLabel="출처 검색"
                 searchPlaceholder="출처 이름 검색"
@@ -353,7 +415,7 @@ export function EditParentTagModal({
               disabled={deleteConfirmOpen || saving}
               onClick={() => setDeleteConfirmOpen(true)}
             >
-              폴더 삭제
+              삭제
             </button>
             <button
               type="button"
@@ -365,21 +427,39 @@ export function EditParentTagModal({
                 const tagId = tag.id
                 const saveName = name
                 const label = normalizeTagInput(saveName)
+                const saveBookshelfId = bookshelfId
                 const childIds = [...selectedChildIds]
                 const sourceIds = [...selectedSourceIds]
 
-                if (nameChanged) {
+                if (nameChanged || bookshelfChanged) {
                   onTagUpdated({
                     ...tag,
-                    name: label,
+                    ...(nameChanged ? { name: label } : {}),
+                    ...(bookshelfChanged
+                      ? { folder_bookshelf_id: saveBookshelfId }
+                      : {}),
                   })
                 }
                 if (childrenChanged) {
+                  const tagsForChildren =
+                    nameChanged || bookshelfChanged
+                      ? tags.map((row) =>
+                          row.id === tagId
+                            ? {
+                                ...row,
+                                ...(nameChanged ? { name: label } : {}),
+                                ...(bookshelfChanged
+                                  ? { folder_bookshelf_id: saveBookshelfId }
+                                  : {}),
+                              }
+                            : row,
+                        )
+                      : tags
                   onChildrenSynced?.(
                     applyParentChildrenSelection(
                       tagId,
                       childIds,
-                      tags,
+                      tagsForChildren,
                       links,
                     ),
                   )
@@ -397,8 +477,13 @@ export function EditParentTagModal({
                 onClose()
                 void (async () => {
                   try {
-                    if (nameChanged) {
-                      const row = await updateTag(tagId, saveName)
+                    if (nameChanged || bookshelfChanged) {
+                      const row = await updateParentFolder(tagId, {
+                        ...(nameChanged ? { name: saveName } : {}),
+                        ...(bookshelfChanged
+                          ? { folder_bookshelf_id: saveBookshelfId }
+                          : {}),
+                      })
                       onTagUpdated(row)
                     }
                     if (childrenChanged) {
@@ -471,6 +556,25 @@ export function EditParentTagModal({
           }
         }}
       />
+      {userId ? (
+        <BookshelfManageModal
+          open={shelfManageOpen}
+          userId={userId}
+          bookshelves={bookshelves}
+          deleteHint="이 책장만 지웁니다. 들어 있던 폴더는 그대로 남고, 이 책장에만 속하지 않게 됩니다."
+          onClose={() => setShelfManageOpen(false)}
+          onBookshelvesChange={(shelves) => onBookshelvesChange?.(shelves)}
+          onBookshelfRemoved={(bookshelfIdRemoved) => {
+            setBookshelfId((current) =>
+              current === bookshelfIdRemoved ? null : current,
+            )
+            onBookshelfRemoved?.(bookshelfIdRemoved)
+          }}
+          createShelf={createFolderBookshelf}
+          updateShelf={updateFolderBookshelf}
+          deleteShelf={deleteFolderBookshelf}
+        />
+      ) : null}
     </>
   )
 }

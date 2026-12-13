@@ -26,7 +26,7 @@ export function ConfirmModal({
   cancelLabel = '취소',
   danger = false,
   busy = false,
-  footerAlign = 'end',
+  footerAlign = 'between',
   confirmFirst = false,
   onConfirm,
   onCancel,

@@ -10,6 +10,8 @@ import { displaySourceTitle } from '../lib/sourceUtils'
 import { displayTagName, formatHashtagLabel } from '../lib/tagUtils'
 import { MemoBodyContent } from './MemoBodyContent'
 import { useOpenOnTap } from '../hooks/useOpenOnTap'
+import caretLeftUrl from '../assets/kkamji-caret-left.png'
+import caretRightUrl from '../assets/kkamji-caret-right.png'
 type Props = {
   notes: NoteWithTags[]
   loading: boolean
@@ -76,20 +78,33 @@ type KkamjiMeasure = {
   cuts: number[]
   /** 줄 상자. 칸 끝 창은 여기 바닥까지 포함해야 글자가 가로로 잘리지 않는다. */
   lines: { top: number; bottom: number }[]
+  /**
+   * 태그 묶음과 그 메모의 첫 줄이 끝나는 위치.
+   * 이 전에는 칸을 나누지 않는다. 메모 본문이 이미 시작한 뒤의 줄나눔은 괜찮다.
+   */
+  headEnd: number
 }
 
-/** 창 끝이 글자 줄 한가운데로 들어가지 않게, 줄 경계까지만 자른다. */
+/** 한 줄이 통째로 들어갈 때만 그 줄까지 넣는다. 글자 한가운데에서는 끊지 않는다. */
 function lineSnapTake(offset: number, room: number, box: KkamjiMeasure) {
   const maxEnd = Math.min(offset + room, box.height)
   if (maxEnd <= offset + 0.5) return 0
-  let best = 0
-  for (const cut of box.cuts) {
-    if (cut <= offset + 0.5) continue
-    if (cut > maxEnd + 0.5) break
-    best = cut
+  if (box.lines.length === 0) {
+    if (box.height <= maxEnd + 0.5) return box.height - offset
+    return 0
   }
-  if (best <= offset + 0.5) return 0
-  return Math.min(best, box.height) - offset
+  let end = offset
+  for (let i = 0; i < box.lines.length; i += 1) {
+    const line = box.lines[i]
+    if (line.bottom <= offset + 0.5) continue
+    if (line.bottom > maxEnd + 0.5) break
+    const nextTop = box.lines[i + 1]?.top ?? box.height + 1
+    const gapLimit = Math.min(nextTop - 0.5, maxEnd, box.height)
+    end = Math.max(line.bottom, gapLimit)
+  }
+  if (end <= offset + 0.5) return 0
+  if (offset < box.headEnd - 0.5 && end < box.headEnd - 0.5) return 0
+  return Math.min(end, box.height) - offset
 }
 
 function measureKkamjiBlock(el: HTMLElement): KkamjiMeasure {
@@ -146,36 +161,38 @@ function measureKkamjiBlock(el: HTMLElement): KkamjiMeasure {
     if (last && sameLine) last.bottom = Math.max(last.bottom, span.bottom)
     else bands.push({ ...span })
   }
-  const cuts = new Set<number>([height])
-  const addCut = (value: number) => {
-    if (value > 0.5 && value < height - 0.5) cuts.add(Math.round(value * 64) / 64)
-  }
-  const lines: { top: number; bottom: number }[] = []
-  if (bands.length === 0) {
-    addCut(textTop)
-    if (line > 0) {
-      for (let y = textTop + line; y < textBottom - 0.5; y += line) {
-        addCut(y)
-        lines.push({ top: y - line, bottom: y })
-      }
-    }
-  } else {
-    for (const band of bands) {
-      addCut(band.top)
-      lines.push({ top: band.top, bottom: band.bottom })
+  const lines: { top: number; bottom: number }[] = bands.map((band) => ({
+    top: band.top,
+    bottom: band.bottom,
+  }))
+  if (lines.length === 0 && line > 0 && textBottom > textTop + 0.5) {
+    for (let y = textTop; y < textBottom - 0.5; y += line) {
+      lines.push({ top: y, bottom: Math.min(textBottom, y + line) })
     }
   }
-  return { height, cuts: [...cuts].sort((a, b) => a - b), lines }
-}
-
-/** 이 조각에 들어간 마지막 줄의 잉크 바닥. 다음 줄 시작보다 아래면 그 바닥까지 창을 연다. */
-function inkEnd(box: KkamjiMeasure, start: number, end: number) {
-  let bottom = end
-  for (const line of box.lines) {
-    if (line.top >= end - 0.5) break
-    if (line.bottom > start + 0.5) bottom = Math.max(bottom, line.bottom)
+  const cuts = lines
+    .map((ln) => ln.bottom)
+    .filter((value) => value > 0.5 && value < height - 0.5)
+  cuts.push(height)
+  let tagsBottom = 0
+  if (tags) {
+    const tagStyle = getComputedStyle(tags)
+    tagsBottom =
+      tags.getBoundingClientRect().bottom -
+      rootTop +
+      (parseFloat(tagStyle.marginBottom) || 0)
   }
-  return Math.min(box.height, bottom)
+  const firstMemoLine = lines.find((ln) => ln.bottom > tagsBottom + 0.5)
+  const headEnd =
+    tagsBottom > 0.5
+      ? Math.min(height, firstMemoLine ? firstMemoLine.bottom : tagsBottom)
+      : 0
+  return {
+    height,
+    cuts: [...new Set(cuts)].sort((a, b) => a - b),
+    lines,
+    headEnd,
+  }
 }
 
 /** 한 장에 메모를 이어서 넣는다. 세로는 3칸, 가로는 4칸. 칸이 차면 다음 줄부터 옆 칸, 장이 차면 다음 장으로 이어진다. */
@@ -185,7 +202,7 @@ function packKkamjiPages(
   gap: number,
   columnCount = 3,
 ): KkamjiPage[] {
-  const limit = Math.max(0, columnHeight)
+  const limit = Math.max(0, columnHeight - 6)
   if (limit <= 0 || blocks.length === 0) {
     const page = emptyKkamjiPage(columnCount)
     page[0] = blocks.map((_, index) => ({
@@ -227,36 +244,17 @@ function packKkamjiPages(
       }
       let take = lineSnapTake(done, Math.min(room, box.height - done), box)
       if (take <= 0.5) {
-        const nextCut = box.cuts.find((cut) => cut > done + 0.5)
-        const lineH = nextCut !== undefined ? nextCut - done : box.height - done
-        if (lineH > limit + 0.5 && room >= limit - 0.5) {
-          take = Math.min(room, box.height - done)
-        } else {
-          nextColumn()
-          continue
+        const headRemain = box.headEnd - done
+        if (used <= 0.5 && headRemain > room + 0.5) {
+          take = Math.min(box.height - done, headRemain)
         }
       }
-      let snappedEnd = Math.min(box.height, done + take)
-      let visualEnd = inkEnd(box, done, snappedEnd)
-      if (visualEnd - done > room + 0.5) {
-        const overflow = visualEnd - (done + room)
-        const shorter = lineSnapTake(
-          done,
-          Math.max(0, snappedEnd - done - overflow - 0.5),
-          box,
-        )
-        if (shorter <= 0.5) {
-          nextColumn()
-          continue
-        }
-        snappedEnd = Math.min(box.height, done + shorter)
-        visualEnd = inkEnd(box, done, snappedEnd)
-        if (visualEnd - done > room + 0.5) {
-          nextColumn()
-          continue
-        }
+      if (take <= 0.5) {
+        nextColumn()
+        continue
       }
-      const sliceHeight = visualEnd - done
+      const snappedEnd = Math.min(box.height, done + take)
+      const sliceHeight = snappedEnd - done
       if (sliceHeight <= 0.5) {
         nextColumn()
         continue
@@ -367,40 +365,60 @@ function KkamjiMemo({
     >
       {tags.length > 0 || (src && !hideSource) ? (
         <div className="kkamji-memo-tags">
-          {tags.map((tg) =>
-            onTagFilter && !measure ? (
-              <button
-                key={tg.id}
-                type="button"
-                className="kkamji-memo-tag"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onTagFilter(tg.id)
-                }}
-              >
-                {displayTagName(tg.name)}
-              </button>
-            ) : (
-              <span key={tg.id} className="kkamji-memo-tag">
-                {displayTagName(tg.name)}
-              </span>
-            ),
-          )}
+          {tags.map((tg) => (
+            <span
+              key={tg.id}
+              className="kkamji-memo-tag"
+              role={onTagFilter && !measure ? 'button' : undefined}
+              tabIndex={onTagFilter && !measure ? 0 : undefined}
+              onClick={
+                onTagFilter && !measure
+                  ? (event) => {
+                      event.stopPropagation()
+                      onTagFilter(tg.id)
+                    }
+                  : undefined
+              }
+              onKeyDown={
+                onTagFilter && !measure
+                  ? (event) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      onTagFilter(tg.id)
+                    }
+                  : undefined
+              }
+            >
+              {displayTagName(tg.name)}
+            </span>
+          ))}
           {src && !hideSource ? (
-            srcId && onSourceFilter && !measure ? (
-              <button
-                type="button"
-                className="kkamji-memo-source"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onSourceFilter(srcId)
-                }}
-              >
-                {displaySourceTitle(src)}
-              </button>
-            ) : (
-              <span className="kkamji-memo-source">{displaySourceTitle(src)}</span>
-            )
+            <span
+              className="kkamji-memo-source"
+              role={srcId && onSourceFilter && !measure ? 'button' : undefined}
+              tabIndex={srcId && onSourceFilter && !measure ? 0 : undefined}
+              onClick={
+                srcId && onSourceFilter && !measure
+                  ? (event) => {
+                      event.stopPropagation()
+                      onSourceFilter(srcId)
+                    }
+                  : undefined
+              }
+              onKeyDown={
+                srcId && onSourceFilter && !measure
+                  ? (event) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      onSourceFilter(srcId)
+                    }
+                  : undefined
+              }
+            >
+              {displaySourceTitle(src)}
+            </span>
           ) : null}
         </div>
       ) : null}
@@ -596,6 +614,7 @@ export function FolderMemosView({
     h: '297mm',
   })
   const measureRef = useRef<HTMLDivElement>(null)
+  const pageNumRef = useRef<HTMLParagraphElement>(null)
   const touchStart = useRef<{ x: number; y: number } | null>(null)
   const skipEditClick = useRef(false)
   const openKey = `${folderTagId ?? ''}|${sourceId ?? ''}`
@@ -664,6 +683,36 @@ export function FolderMemosView({
     observer.observe(fit)
     return () => observer.disconnect()
   }, [orientLand])
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const num = pageNumRef.current
+      const slot = fitRef.current?.querySelector('.kkamji-slot')
+      if (!num) return
+      if (window.innerWidth <= 640 || !(slot instanceof HTMLElement)) {
+        num.style.position = ''
+        num.style.top = ''
+        num.style.bottom = ''
+        num.style.left = ''
+        num.style.right = ''
+        return
+      }
+      const rect = slot.getBoundingClientRect()
+      num.style.position = 'fixed'
+      num.style.left = '0'
+      num.style.right = '0'
+      num.style.bottom = 'auto'
+      num.style.top = `${Math.round(rect.bottom + 3)}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    if (fitRef.current) observer.observe(fitRef.current)
+    window.addEventListener('resize', place)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [paper.scale, orientLand])
 
   useLayoutEffect(() => {
     const sheet = sheetRef.current
@@ -791,9 +840,6 @@ export function FolderMemosView({
   }, [pages.length])
 
   const pageCount = Math.max(pages.length, notes.length > 0 ? 1 : 0)
-  const hasPrev = page > 0
-  const hasNext = page < pageCount - 1 || hasMore
-  const showNav = notes.length > 0
 
   function goBy(delta: number) {
     setPage((cur) => {
@@ -829,7 +875,9 @@ export function FolderMemosView({
 
   return (
     <div
-      className="folder-memos-view folder-memos-view--page folder-memos-view--flip"
+      className={`folder-memos-view folder-memos-view--page folder-memos-view--flip${
+        folderTab ? ' folder-memos-view--binder' : ''
+      }`}
       aria-busy={loading}
       aria-label="깜지"
       onTouchStart={(event) => {
@@ -871,6 +919,34 @@ export function FolderMemosView({
             className="tag-memos-flip-page tag-memos-flip-page--front"
             ref={fitRef}
           >
+            <button
+              type="button"
+              className="kkamji-margin-arrow kkamji-margin-arrow--prev"
+              aria-label="이전"
+              disabled={page <= 0}
+              onClick={() => goBy(-1)}
+            >
+              <img
+                src={caretLeftUrl}
+                alt=""
+                className="kkamji-margin-arrow-img"
+                draggable={false}
+              />
+            </button>
+            <button
+              type="button"
+              className="kkamji-margin-arrow kkamji-margin-arrow--next"
+              aria-label="다음"
+              disabled={page >= pages.length - 1 && !hasMore}
+              onClick={() => goBy(1)}
+            >
+              <img
+                src={caretRightUrl}
+                alt=""
+                className="kkamji-margin-arrow-img"
+                draggable={false}
+              />
+            </button>
             <div
               className="kkamji-slot"
               style={{
@@ -968,6 +1044,9 @@ export function FolderMemosView({
             </div>
           </div>
         </div>
+        <p ref={pageNumRef} className="kkamji-page-num" aria-live="polite">
+          {page + 1} / {Math.max(pages.length, 1)}
+        </p>
         <div
           ref={measureRef}
           className="kkamji-measure"
@@ -986,36 +1065,6 @@ export function FolderMemosView({
             />
           ))}
         </div>
-        {showNav ? (
-          <div
-            className="tag-memos-flip-nav kkamji-flip-nav"
-            style={{
-              width: `min(100%, calc(${paper.w} * ${paper.scale}))`,
-            }}
-          >
-            <button
-              type="button"
-              className="tag-memos-flip-nav-btn"
-              disabled={!hasPrev || loading}
-              onClick={() => goBy(-1)}
-            >
-              이전
-            </button>
-            <span className="tag-memos-flip-count" aria-live="polite">
-              {loading && notes.length === 0
-                ? '0 / 0'
-                : `${page + 1} / ${pageCount}`}
-            </span>
-            <button
-              type="button"
-              className="tag-memos-flip-nav-btn"
-              disabled={!hasNext || loading || loadingMore}
-              onClick={() => goBy(1)}
-            >
-              {loadingMore && page >= pageCount - 1 ? '불러오는 중…' : '다음'}
-            </button>
-          </div>
-        ) : null}
       </div>
     </div>
   )

@@ -3,6 +3,7 @@ import {
   isInlineSpineDataUrl,
   signSpinePath,
   signSpinePaths,
+  spineFileUpdatedAt,
   uploadSourceSpinePath,
 } from './sourceSpineStorage'
 import {
@@ -83,6 +84,7 @@ export type TagRow = {
   color_index: number
   parent_id?: string | null
   is_parent?: boolean
+  folder_bookshelf_id?: string | null
   created_at?: string
 }
 
@@ -102,6 +104,8 @@ export type SourceRow = {
   spine_image_url?: string | null
   spine_image_path?: string | null
   spine_signed_url?: string | null
+  /** 저장소 파일 시각. 컬럼이 아니라 목록을 열 때 붙인다. */
+  spine_file_updated_at?: string | null
   spine_image_width?: number | null
   spine_image_height?: number | null
   book_width_mm?: number | null
@@ -462,38 +466,73 @@ function sortNotesNewestFirst(rows: NoteWithTags[]): NoteWithTags[] {
   )
 }
 
-export async function fetchTags(): Promise<TagRow[]> {
+const TAG_LIST_SELECT =
+  'id, name, color_index, parent_id, is_parent, created_at'
+const TAG_LIST_SELECT_WITH_SHELF = `${TAG_LIST_SELECT}, folder_bookshelf_id`
+
+async function fetchTagPages(columns: string): Promise<TagRow[]> {
   const pageSize = 1000
   const all: TagRow[] = []
   for (let from = 0; ; from += pageSize) {
     const { data, error } = await supabase
       .from('tags')
-      .select('id, name, color_index, parent_id, is_parent, created_at')
+      .select(columns)
       .order('name')
       .range(from, from + pageSize - 1)
     if (error) throw error
-    const rows = (data ?? []) as TagRow[]
+    const rows = (data ?? []) as unknown as TagRow[]
     all.push(...rows)
     if (rows.length < pageSize) break
   }
   return all
 }
 
+export async function fetchTags(): Promise<TagRow[]> {
+  try {
+    return await fetchTagPages(TAG_LIST_SELECT_WITH_SHELF)
+  } catch (error) {
+    if (
+      isMissingColumn(
+        error as { message?: string; code?: string },
+        'folder_bookshelf_id',
+      )
+    ) {
+      return fetchTagPages(TAG_LIST_SELECT)
+    }
+    throw error
+  }
+}
+
 export async function fetchTagsByIds(ids: string[]): Promise<TagRow[]> {
   const unique = [...new Set(ids.filter((id) => isPersistedTagId(id)))]
   if (unique.length === 0) return []
   const pageSize = 200
-  const all: TagRow[] = []
-  for (let i = 0; i < unique.length; i += pageSize) {
-    const chunk = unique.slice(i, i + pageSize)
-    const { data, error } = await supabase
-      .from('tags')
-      .select('id, name, color_index, parent_id, is_parent, created_at')
-      .in('id', chunk)
-    if (error) throw error
-    all.push(...((data ?? []) as TagRow[]))
+  const load = async (columns: string) => {
+    const all: TagRow[] = []
+    for (let i = 0; i < unique.length; i += pageSize) {
+      const chunk = unique.slice(i, i + pageSize)
+      const { data, error } = await supabase
+        .from('tags')
+        .select(columns)
+        .in('id', chunk)
+      if (error) throw error
+      all.push(...((data ?? []) as unknown as TagRow[]))
+    }
+    return all
   }
-  return all
+  try {
+    return await load(TAG_LIST_SELECT_WITH_SHELF)
+  } catch (error) {
+    if (
+      isMissingColumn(
+        error as { message?: string; code?: string },
+        'folder_bookshelf_id',
+      )
+    ) {
+      return load(TAG_LIST_SELECT)
+    }
+    throw error
+  }
 }
 
 export function collectNoteTagIds(notes: NoteWithTags[]): string[] {
@@ -759,11 +798,18 @@ async function withSignedSpineUrls(rows: SourceRow[]): Promise<SourceRow[]> {
     .map((row) => row.spine_image_path?.trim() ?? '')
     .filter(Boolean)
   if (paths.length === 0) return rows
-  const signed = await signSpinePaths(paths)
+  const [signed, updatedAt] = await Promise.all([
+    signSpinePaths(paths),
+    spineFileUpdatedAt(paths).catch(() => new Map<string, string>()),
+  ])
   return rows.map((row) => {
     const path = row.spine_image_path?.trim() ?? ''
     if (!path) return row
-    return { ...row, spine_signed_url: signed.get(path) ?? row.spine_signed_url }
+    return {
+      ...row,
+      spine_signed_url: signed.get(path) ?? row.spine_signed_url,
+      spine_file_updated_at: updatedAt.get(path.replace(/^\/+/, '')) ?? null,
+    }
   })
 }
 
@@ -857,6 +903,116 @@ export async function createBookshelf(
     throw error
   }
   return data as BookshelfRow
+}
+
+export async function updateBookshelf(
+  bookshelfId: string,
+  rawName: string,
+): Promise<BookshelfRow> {
+  const name = normalizeSourceTitle(rawName)
+  if (!name) throw new Error('책장 이름을 입력하세요.')
+
+  const { data, error } = await supabase
+    .from('bookshelves')
+    .update({ name })
+    .eq('id', bookshelfId)
+    .select('id, name, created_at')
+    .single()
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('같은 이름의 책장이 이미 있습니다.')
+    }
+    throw error
+  }
+  return data as BookshelfRow
+}
+
+export async function deleteBookshelf(bookshelfId: string): Promise<void> {
+  const { error } = await supabase
+    .from('bookshelves')
+    .delete()
+    .eq('id', bookshelfId)
+  if (error) throw error
+}
+
+export async function fetchFolderBookshelves(): Promise<BookshelfRow[]> {
+  const { data, error } = await supabase
+    .from('folder_bookshelves')
+    .select('id, name, created_at')
+    .order('name')
+  if (error) {
+    if (
+      error.code === 'PGRST205' ||
+      error.code === '42P01' ||
+      error.message.includes('folder_bookshelves')
+    ) {
+      console.warn('[태그노트] folder_bookshelves 테이블 없음 — 폴더 책장을 건너뜁니다.')
+      return []
+    }
+    throw error
+  }
+  return (data ?? []) as BookshelfRow[]
+}
+
+export async function createFolderBookshelf(
+  userId: string,
+  rawName: string,
+): Promise<BookshelfRow> {
+  const name = normalizeSourceTitle(rawName)
+  if (!name) throw new Error('책장 이름을 입력하세요.')
+
+  const { data, error } = await supabase
+    .from('folder_bookshelves')
+    .insert({ user_id: userId, name })
+    .select('id, name, created_at')
+    .single()
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('같은 이름의 책장이 이미 있습니다.')
+    }
+    if (
+      error.code === 'PGRST205' ||
+      error.code === '42P01' ||
+      error.message.includes('folder_bookshelves')
+    ) {
+      throw new Error('폴더 책장을 쓰려면 데이터베이스를 업데이트하세요.')
+    }
+    throw error
+  }
+  return data as BookshelfRow
+}
+
+export async function updateFolderBookshelf(
+  bookshelfId: string,
+  rawName: string,
+): Promise<BookshelfRow> {
+  const name = normalizeSourceTitle(rawName)
+  if (!name) throw new Error('책장 이름을 입력하세요.')
+
+  const { data, error } = await supabase
+    .from('folder_bookshelves')
+    .update({ name })
+    .eq('id', bookshelfId)
+    .select('id, name, created_at')
+    .single()
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('같은 이름의 책장이 이미 있습니다.')
+    }
+    throw error
+  }
+  return data as BookshelfRow
+}
+
+export async function deleteFolderBookshelf(bookshelfId: string): Promise<void> {
+  const { error } = await supabase
+    .from('folder_bookshelves')
+    .delete()
+    .eq('id', bookshelfId)
+  if (error) throw error
 }
 
 /** 메모가 1개 이상 연결된 출처만 (고아 출처 제외) */
@@ -1084,6 +1240,7 @@ export type CreateBookSourceInput = {
   book_width_mm?: number | null
   book_length_mm?: number | null
   book_height_mm?: number | null
+  bookshelf_id?: string | null
   is_life_book?: boolean
   rating?: number | null
   review?: string | null
@@ -1137,6 +1294,7 @@ export async function createBookSource(
     ...payload,
   }
   if (input.spine_color) insertPayload.spine_color = input.spine_color
+  if (input.bookshelf_id) insertPayload.bookshelf_id = input.bookshelf_id
   if (input.is_life_book) insertPayload.is_life_book = true
   const createRating = normalizeSourceRating(input.rating)
   if (createRating != null) insertPayload.rating = createRating
@@ -1152,6 +1310,9 @@ export async function createBookSource(
   if (error) {
     if (error.code === '23505') {
       throw new Error('같은 ISBN의 출처가 이미 있습니다.')
+    }
+    if (isMissingBookshelfColumn(error)) {
+      throw new Error('책장 기능을 쓰려면 데이터베이스를 업데이트하세요.')
     }
     if (isMissingLifeBookColumn(error) && insertPayload.is_life_book) {
       throw lifeBookMigrationError()
@@ -1208,6 +1369,7 @@ export async function applyBookCatalogToSource(
     book_width_mm: input.book_width_mm ?? null,
     book_length_mm: input.book_length_mm ?? null,
     book_height_mm: input.book_height_mm ?? null,
+    ...(input.bookshelf_id ? { bookshelf_id: input.bookshelf_id } : {}),
     is_life_book: input.is_life_book,
     rating: input.rating,
     review: input.review,
@@ -1218,6 +1380,7 @@ export type CreateManualSourceInput = {
   title: string
   category?: string | null
   spine_color?: string | null
+  bookshelf_id?: string | null
   is_life_book?: boolean
   rating?: number | null
   review?: string | null
@@ -1253,6 +1416,7 @@ export async function createManualSource(
     metadata_source: 'manual',
   }
   if (input.spine_color) insertPayload.spine_color = input.spine_color
+  if (input.bookshelf_id) insertPayload.bookshelf_id = input.bookshelf_id
   if (input.is_life_book) insertPayload.is_life_book = true
   const manualRating = normalizeSourceRating(input.rating)
   if (manualRating != null) insertPayload.rating = manualRating
@@ -1268,6 +1432,9 @@ export async function createManualSource(
   if (error) {
     if (error.code === '23505') {
       throw new Error('같은 이름의 출처가 이미 있습니다.')
+    }
+    if (isMissingBookshelfColumn(error)) {
+      throw new Error('책장 기능을 쓰려면 데이터베이스를 업데이트하세요.')
     }
     if (isMissingLifeBookColumn(error) && insertPayload.is_life_book) {
       throw lifeBookMigrationError()
@@ -3081,19 +3248,58 @@ export async function deleteNote(noteId: string): Promise<void> {
 export async function updateTag(tagId: string, rawName: string): Promise<TagRow> {
   const label = normalizeTagInput(rawName)
   if (!label) throw new Error('태그 이름이 비었습니다.')
-  const { data, error } = await supabase
-    .from('tags')
-    .update({ name: label })
-    .eq('id', tagId)
-    .select(TAG_ROW_SELECT)
-    .single()
+  const write = (columns: string) =>
+    supabase.from('tags').update({ name: label }).eq('id', tagId).select(columns).single()
+  let { data, error } = await write(TAG_LIST_SELECT_WITH_SHELF)
+  if (
+    error &&
+    isMissingColumn(error, 'folder_bookshelf_id')
+  ) {
+    ;({ data, error } = await write(TAG_LIST_SELECT))
+  }
   if (error) {
     if (error.code === '23505') {
       throw new Error('같은 이름의 태그가 이미 있습니다.')
     }
     throw error
   }
-  return data as TagRow
+  return data as unknown as TagRow
+}
+
+/** 폴더 수정 저장 — 이름·책장 id만. 칩을 누르는 동안에는 호출하지 않는다. */
+export async function updateParentFolder(
+  tagId: string,
+  patch: { name?: string; folder_bookshelf_id?: string | null },
+): Promise<TagRow> {
+  const updates: { name?: string; folder_bookshelf_id?: string | null } = {}
+  if (patch.name !== undefined) {
+    const label = normalizeTagInput(patch.name)
+    if (!label) throw new Error('태그 이름이 비었습니다.')
+    updates.name = label
+  }
+  if (patch.folder_bookshelf_id !== undefined) {
+    const shelfId = patch.folder_bookshelf_id?.trim() || null
+    updates.folder_bookshelf_id = shelfId
+  }
+  if (Object.keys(updates).length === 0) {
+    throw new Error('변경된 내용이 없습니다.')
+  }
+  const { data, error } = await supabase
+    .from('tags')
+    .update(updates)
+    .eq('id', tagId)
+    .select(TAG_LIST_SELECT_WITH_SHELF)
+    .single()
+  if (error) {
+    if (isMissingColumn(error, 'folder_bookshelf_id')) {
+      throw new Error('폴더 책장을 쓰려면 데이터베이스를 업데이트하세요.')
+    }
+    if (error.code === '23505') {
+      throw new Error('같은 이름의 태그가 이미 있습니다.')
+    }
+    throw error
+  }
+  return data as unknown as TagRow
 }
 
 export type TagDeleteResult = {

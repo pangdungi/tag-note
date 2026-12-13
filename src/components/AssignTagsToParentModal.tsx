@@ -167,7 +167,6 @@ export function AssignTagsToParentModal({
                     placeholder="태그 이름 검색"
                     autoComplete="off"
                     spellCheck={false}
-                    autoFocus
                   />
                 </div>
                 {filteredAssignableTags.length === 0 ? (
