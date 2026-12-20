@@ -73,6 +73,6 @@ export function accountSubscriptionLabel(
   const inside = isWithinSubscriptionPeriod(row, at)
   if (row.subscription_status === 'inactive' && inside) return '체험기간 중'
   if (row.subscription_status === 'active' && !inside) return '구독 만료'
-  if (row.subscription_status === 'active' && inside) return '구독중'
+  if (row.subscription_status === 'active' && inside) return '구독 중'
   return '이용 만료'
 }

@@ -6,7 +6,13 @@ import {
   resolveTextSpineColor,
   sourceBookColorStyle,
 } from '../lib/sourceBookColor'
-import { bookStandingHeightMm, displaySourceTitle } from '../lib/sourceUtils'
+import {
+  bookStandingHeightMm,
+  displaySourceTitle,
+  normalizeSourceRating,
+  normalizeSourceReview,
+} from '../lib/sourceUtils'
+import { SourceStars } from './SourceStars'
 
 type SourceCoverPreviewProps = {
   source: SourceRow
@@ -44,6 +50,12 @@ export function SourceCoverPreview({
   const tintBlank = Boolean(bookColor)
   const height = Math.max(48, spineHeight || 160)
   const width = Math.max(24, height * coverRatio(source, imageRatio))
+  const rating = normalizeSourceRating(source.rating)
+  const review = normalizeSourceReview(source.review)
+  const meta = [source.author, source.publisher, source.published_year]
+    .map((part) => (part == null ? '' : String(part).trim()))
+    .filter(Boolean)
+    .join(' · ')
 
   useEffect(() => {
     setImageBroken(false)
@@ -113,6 +125,32 @@ export function SourceCoverPreview({
             </span>
           )}
         </button>
+        {!opening ? (
+          <div className="links-shelf-cover-info" aria-live="polite">
+            <p className="links-shelf-cover-info-title">
+              {label}
+              {source.is_life_book ? (
+                <span className="links-shelf-cover-info-life">인생책</span>
+              ) : null}
+            </p>
+            {meta ? <p className="links-shelf-cover-info-sub">{meta}</p> : null}
+            {source.category?.trim() ? (
+              <p className="links-shelf-cover-info-sub">
+                {source.category.trim()}
+              </p>
+            ) : null}
+            {rating ? (
+              <SourceStars value={rating} />
+            ) : (
+              <p className="links-shelf-cover-info-empty">별점 없음</p>
+            )}
+            {review ? (
+              <p className="links-shelf-cover-info-review">{review}</p>
+            ) : (
+              <p className="links-shelf-cover-info-empty">도서평 없음</p>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   )

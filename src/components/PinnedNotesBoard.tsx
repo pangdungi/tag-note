@@ -13,7 +13,7 @@ export function PinnedNotesBoard({ error, onBack, children }: Props) {
       <header className="pinned-notes-board-head">
         <button
           type="button"
-          className="home-hub-back home-shelf-glass-btn"
+          className="shelf-dock-btn"
           aria-label="뒤로"
           onClick={onBack}
         >
@@ -26,7 +26,7 @@ export function PinnedNotesBoard({ error, onBack, children }: Props) {
             decoding="async"
           />
         </button>
-        <h1 className="pinned-notes-board-title">고정된 메모</h1>
+        <h1 className="pinned-notes-board-title">즐겨찾기</h1>
       </header>
       {error ? (
         <p className="notes-hint" role="alert">

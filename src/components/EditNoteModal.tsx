@@ -17,6 +17,12 @@ import {
 import { displaySourceTitle, sourceTitleKey } from '../lib/sourceUtils'
 import { MemoNoteEditor } from './MemoNoteEditor'
 import { readMemoEditorBody } from '../lib/memoQuickEmojis'
+import {
+  draftsFromPhotos,
+  photosFromDrafts,
+  saveNotePhotos,
+  type NotePhotoDraft,
+} from '../lib/notePhotosApi'
 import { CloseIcon } from './CloseIcon'
 import { ListPinIcon } from './ListPinIcon'
 import type { NoteContextPinKind } from '../lib/notesApi'
@@ -112,6 +118,7 @@ export function EditNoteModal({
   const titleId = useId()
   const [tags, setTags] = useState<SelectedTag[]>([])
   const [body, setBody] = useState('')
+  const [photos, setPhotos] = useState<NotePhotoDraft[]>([])
   const [selectedSource, setSelectedSource] = useState<SelectedSource | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
@@ -129,6 +136,7 @@ export function EditNoteModal({
     }
     setTags(noteToSelectedTags(note, allTags))
     setBody(note.body ?? '')
+    setPhotos(draftsFromPhotos(note.photos))
     setSelectedSource(noteToSelectedSource(note, allSources))
     setListPinned(Boolean(listPin?.pinned))
     setError(null)
@@ -244,6 +252,8 @@ export function EditNoteModal({
                 placeholder="내용을 입력하세요"
                 rows={5}
                 scrollClamp
+                photos={photos}
+                onPhotosChange={setPhotos}
               />
             </div>
           </div>
@@ -280,18 +290,22 @@ export function EditNoteModal({
                 const noteId = note.id
                 const saveTags = tags.map((t) => t.name)
                 const saveSource = selectedSource?.title ?? ''
-                const preview = buildLocalPreviewNote(
-                  noteId,
-                  note.created_at,
-                  saveBody,
-                  selectedSource,
-                  tags,
-                  Boolean(note.is_pinned),
-                )
+                const preview = {
+                  ...buildLocalPreviewNote(
+                    noteId,
+                    note.created_at,
+                    saveBody,
+                    selectedSource,
+                    tags,
+                    Boolean(note.is_pinned),
+                  ),
+                  photos: photosFromDrafts(noteId, photos),
+                }
                 void onNoteUpdated(preview)
                 onClose()
                 void (async () => {
                   try {
+                    const savedPhotos = await saveNotePhotos(userId, noteId, photos)
                     const updated = await updateNoteWithTags(
                       noteId,
                       saveBody,
@@ -306,7 +320,7 @@ export function EditNoteModal({
                         tags: tags.map((t) => ({ id: t.id, name: t.name })),
                       },
                     )
-                    await onNoteUpdated(updated)
+                    await onNoteUpdated({ ...updated, photos: savedPhotos })
                     await onSourcesChanged?.()
                   } catch (e) {
                     console.error('[태그노트] EditNoteModal 수정 실패', {

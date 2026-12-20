@@ -261,6 +261,23 @@ export function findDefaultFolder(
   )
 }
 
+/** 모든 사용자에게 처음 한 번 주는 안내 폴더 이름 */
+export const GUIDE_FOLDER_NAME = '사용 방법'
+
+export function isGuideFolderName(name: string): boolean {
+  return displayTagName(name).toLowerCase() === GUIDE_FOLDER_NAME.toLowerCase()
+}
+
+export function findGuideFolder(
+  tags: TagHierarchyRow[],
+  links?: TagParentLink[],
+): TagHierarchyRow | null {
+  return (
+    getParentTags(tags, links).find((folder) => isGuideFolderName(folder.name)) ??
+    null
+  )
+}
+
 /** 책(폴더) 레일 — is_parent로 지정된 태그만 */
 export function isBooksRailParentTag(
   tag: TagHierarchyRow,

@@ -6,7 +6,7 @@ import {
   type SourceRow,
 } from '../lib/notesApi'
 import { displaySourceTitle } from '../lib/sourceUtils'
-import { MemoBodyContent } from './MemoBodyContent'
+import { MemoBodyWithPhotos } from './MemoBodyWithPhotos'
 
 const SLIDE_MS = 480
 
@@ -60,7 +60,6 @@ function PaperFace({
       className={`tag-memos-flip-sheet${
         canEdit ? ' tag-memos-flip-sheet--edit' : ''
       }`}
-      role={canEdit ? 'button' : undefined}
       tabIndex={canEdit ? 0 : undefined}
       aria-label={canEdit ? '메모 수정' : undefined}
       {...openNote}
@@ -72,9 +71,10 @@ function PaperFace({
         }
       }}
     >
-      <MemoBodyContent
+      <MemoBodyWithPhotos
         as="div"
         body={body}
+        photos={note.photos}
         className={`tag-memos-flip-text${
           !body ? ' tag-memos-flip-text--empty' : ''
         }`}

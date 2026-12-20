@@ -8,7 +8,7 @@ import {
 } from '../lib/notesApi'
 import { displayTagName, normalizeTagInput } from '../lib/tagUtils'
 import { displaySourceTitle } from '../lib/sourceUtils'
-import { MemoBodyContent } from './MemoBodyContent'
+import { MemoBodyWithPhotos } from './MemoBodyWithPhotos'
 import editPencilIconUrl from '../assets/edit-pencil.png'
 import { CloseIcon } from './CloseIcon'
 
@@ -207,9 +207,10 @@ export function NoteViewModal({
           </div>
           <div className="note-view-modal-body">
             <div className="note-view-modal-sheet">
-              <MemoBodyContent
+              <MemoBodyWithPhotos
                 as="div"
                 body={loading ? '' : body}
+                photos={loading ? [] : note?.photos}
                 className={`note-view-modal-text${
                   !body && !loading ? ' note-view-modal-text--empty' : ''
                 }`}

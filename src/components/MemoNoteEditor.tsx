@@ -25,6 +25,9 @@ import {
   toggleMemoHighlightInEditor,
 } from '../lib/memoQuickEmojis'
 import { MemoEmojiBar } from './MemoEmojiBar'
+import { MemoPhotoEditor } from './MemoPhotoEditor'
+import { draftFromFile, type NotePhotoDraft } from '../lib/notePhotosApi'
+import { createPortal } from 'react-dom'
 
 type Props = {
   id?: string
@@ -38,6 +41,8 @@ type Props = {
   onSourceChange?: (next: string) => void
   resetKey?: string
   scrollClamp?: boolean
+  photos?: NotePhotoDraft[]
+  onPhotosChange?: (next: NotePhotoDraft[]) => void
 }
 
 export function MemoNoteEditor({
@@ -52,7 +57,10 @@ export function MemoNoteEditor({
   onSourceChange,
   resetKey,
   scrollClamp = false,
+  photos,
+  onPhotosChange,
 }: Props) {
+  const [photoHost, setPhotoHost] = useState<HTMLElement | null>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const lastSerializedRef = useRef<string | null>(null)
   const savedRangeRef = useRef<Range | null>(null)
@@ -103,6 +111,24 @@ export function MemoNoteEditor({
     if (lastSerializedRef.current !== null) return
     syncEditorFromValue(value)
   }, [value, syncEditorFromValue])
+
+  useLayoutEffect(() => {
+    const el = editorRef.current
+    if (!el || !onPhotosChange) {
+      setPhotoHost(null)
+      return
+    }
+    let host = el.querySelector<HTMLElement>(':scope > [data-memo-photo-host]')
+    if (!host) {
+      host = document.createElement('div')
+      host.dataset.memoPhotoHost = ''
+      host.contentEditable = 'false'
+      el.insertBefore(host, el.firstChild)
+    } else if (el.firstChild !== host) {
+      el.insertBefore(host, el.firstChild)
+    }
+    setPhotoHost(host)
+  }, [value, resetKey, photos, onPhotosChange])
 
   const emitChange = useCallback(() => {
     const el = editorRef.current
@@ -257,8 +283,30 @@ export function MemoNoteEditor({
 
   const boxHeight = `${Math.max(rows, 3) * 1.5 + 1.5}rem`
 
+  const handlePhotoFile = (file: File) => {
+    if (!onPhotosChange || disabled) return
+    void draftFromFile(file)
+      .then((draft) => {
+        onPhotosChange([...(photos ?? []), draft])
+      })
+      .catch((error) => {
+        console.error('[태그노트] 사진 추가 실패', error)
+      })
+  }
+
   return (
     <>
+      {photoHost && onPhotosChange
+        ? createPortal(
+            <MemoPhotoEditor
+              photos={photos ?? []}
+              onChange={onPhotosChange}
+              disabled={disabled}
+              part="photos"
+            />,
+            photoHost,
+          )
+        : null}
       <div
         id={editorId}
         ref={editorRef}
@@ -307,6 +355,7 @@ export function MemoNoteEditor({
         onInsert={handleEmojiInsert}
         onInsertCircledNumber={handleCircledNumberInsert}
         onHighlight={handleHighlight}
+        onPhotoFile={onPhotosChange ? handlePhotoFile : undefined}
         highlightActive={highlightOn}
         disabled={disabled}
       />

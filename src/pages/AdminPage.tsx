@@ -19,6 +19,7 @@ import {
 } from '../lib/adminSubscriptionApi'
 
 const IMWEB_PROD_YEAR = 69
+const IMWEB_PROD_TRIAL = 70
 
 type AdminSectionId = 'all' | 'trial' | 'year' | 'expired' | 'imweb' | 'withdrawn'
 
@@ -37,7 +38,7 @@ const ADMIN_SECTIONS: {
   {
     id: 'trial',
     label: '테스트권',
-    hint: '테스트 이용권(7일) 회원입니다.',
+    hint: '테스트 이용권(3일) 회원입니다.',
     toolbarLabel: '테스트권 회원',
   },
   {
@@ -108,6 +109,7 @@ function passKindLabel(row: AdminSubscriptionRow) {
 
 function imwebProdLabel(prodNo: number) {
   if (Number(prodNo) === IMWEB_PROD_YEAR) return '1년권'
+  if (Number(prodNo) === IMWEB_PROD_TRIAL) return '테스트권'
   return Number.isFinite(Number(prodNo)) ? `상품 ${prodNo}` : '—'
 }
 

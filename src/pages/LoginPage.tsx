@@ -80,7 +80,7 @@ export function LoginPage() {
           setMode('login')
           setShowPassword(false)
           setMessage(
-            '가입 확인 메일을 보냈을 수 있습니다. 메일함을 확인하거나 바로 로그인해 보세요. 로그인 후 7일 무료 체험이 이어집니다.',
+            '가입되었습니다. 이 이메일과 비밀번호로 로그인해 주세요.',
           )
         }
       }
@@ -130,7 +130,11 @@ export function LoginPage() {
             <p className="auth-sub auth-sub--tight">
               가입하신 이메일을 입력하면 재설정 링크를 보냅니다.
             </p>
-          ) : null}
+          ) : (
+            <p className="auth-sub auth-sub--tight">
+              두들몰에서 체험권 또는 1년권을 결제한 이메일만 가입할 수 있습니다.
+            </p>
+          )}
 
           <form className="auth-form" onSubmit={(e) => void handleSubmit(e)}>
             <label className="field">

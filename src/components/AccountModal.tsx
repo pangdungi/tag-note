@@ -16,6 +16,7 @@ type Props = {
   subscriptionEnabled: boolean
   onAfterOpen: () => void | Promise<void>
   onSignOut: () => void | Promise<void>
+  onOpenAdmin?: () => void
 }
 
 function formatKoDate(iso: string | undefined): string | null {
@@ -59,6 +60,7 @@ export function AccountModal({
   subscriptionEnabled,
   onAfterOpen,
   onSignOut,
+  onOpenAdmin,
 }: Props) {
   const titleId = useId()
   const [signingOut, setSigningOut] = useState(false)
@@ -166,9 +168,7 @@ export function AccountModal({
         </table>
         {subscription ? (
           <p className="account-card-note">
-            가입 시 7일 무료 체험이 적용됩니다.
-            <br />
-            결제 연동 후에는 유료 구독으로 기간이 갱신됩니다.
+            체험권은 3일입니다. 1년권은 이 계정과 같은 이메일로 결제하면 붙습니다.
           </p>
         ) : !subscriptionEnabled ? (
           <p className="account-card-note">
@@ -181,6 +181,15 @@ export function AccountModal({
         )}
         <footer className="account-card-foot">
           <div className="account-card-actions">
+            {onOpenAdmin ? (
+              <button
+                type="button"
+                className="account-card-btn"
+                onClick={onOpenAdmin}
+              >
+                관리자페이지
+              </button>
+            ) : null}
             {isSupabaseConfigured ? (
               <button
                 type="button"

@@ -180,8 +180,7 @@ export function AddParentTagModal({
           <section className="add-parent-tag-section" aria-label="기존 태그 지정">
             <p className="add-parent-tag-section-label">기존 태그에서 지정</p>
             <p className="add-parent-tag-lead">
-              지정을 누르면 그 태그가 선택됩니다. 추가를 누르면 상위태그로
-              바뀌어 바인더로 나타납니다.
+              지정으로 고른 뒤 추가하면 바인더가 됩니다.
             </p>
 
             {candidates.length === 0 ? (

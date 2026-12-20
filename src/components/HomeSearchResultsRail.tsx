@@ -1,6 +1,6 @@
 import type { NoteWithTags, TagRow } from '../lib/notesApi'
 import { formatSpineLabel, formatSearchTagSpineLabel } from '../lib/tagUtils'
-import { MemoBodyContent } from './MemoBodyContent'
+import { MemoBodyWithPhotos } from './MemoBodyWithPhotos'
 import { useOpenOnTap } from '../hooks/useOpenOnTap'
 
 type HomeSearchResultsRailProps = {
@@ -31,19 +31,25 @@ function SearchPaperSheet({
   )
 
   return (
-    <button
-      type="button"
+    <div
       className="search-paper-sheet"
+      tabIndex={0}
       aria-label="메모 보기"
       {...openNote}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        onViewNote(note, primaryTagIdFromNote(note))
+      }}
     >
-      <MemoBodyContent
+      <MemoBodyWithPhotos
         as="div"
         body={note.body ?? ''}
+        photos={note.photos}
         className="search-paper-sheet-body"
         emptyLabel="내용 없음"
       />
-    </button>
+    </div>
   )
 }
 

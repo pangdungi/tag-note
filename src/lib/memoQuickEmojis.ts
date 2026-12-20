@@ -291,6 +291,9 @@ function serializeEditorInlineNodes(nodes: NodeListOf<ChildNode> | ChildNode[]):
 
 function cloneForPlainTextRead(root: HTMLElement): HTMLElement {
   const clone = root.cloneNode(true) as HTMLElement
+  for (const photo of clone.querySelectorAll('[data-memo-photo], [data-memo-photo-host]')) {
+    photo.remove()
+  }
   for (const img of clone.querySelectorAll('img[data-memo-emoji]')) {
     const id = (img as HTMLImageElement).dataset.memoEmoji
     if (id) {

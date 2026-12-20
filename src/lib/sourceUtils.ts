@@ -70,7 +70,7 @@ export function bookStandingHeightMm(source: {
   return null
 }
 
-/** 이미지 없는 텍스트 북스파인 글자 수. 높이는 이 글자 수에 맞추고, 책장 최대 높이를 넘을 때만 자른다. */
+/** 이미지 없는 텍스트 북스파인 글자 수. 높이는 이 글자 수에 맞추고, 최소 높이보다 작아지지 않으며 책장 최대 높이를 넘을 때만 자른다. */
 export function spineTitleCharCount(title: string): number {
   return [...displaySourceTitle(title).replace(/[()（）<>〈〉\s]/g, '')].length
 }

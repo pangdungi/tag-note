@@ -1,5 +1,13 @@
 import { supabase } from './supabase'
 import {
+  fetchNotePhotoRevisions,
+  fetchNotePhotos,
+  notePhotoRevisionKey,
+  type NotePhoto,
+  type NotePhotoRevision,
+} from './notePhotosApi'
+import { deleteNotePhotosForNote } from './notePhotosApi'
+import {
   isInlineSpineDataUrl,
   signSpinePath,
   signSpinePaths,
@@ -252,6 +260,8 @@ export type NoteWithTags = {
   source_id: string | null
   sources?: { id: string; title: string } | null
   created_at: string
+  /** 서버가 이 메모를 마지막으로 고친 시각. 화면을 그릴 때 구식인지 비교한다. */
+  updated_at?: string
   /** 계정별 고정. 컬럼 없으면 조회 시 false */
   is_pinned?: boolean
   note_tags: {
@@ -263,6 +273,8 @@ export type NoteWithTags = {
       parent_id?: string | null
     } | null
   }[]
+  /** 이 메모 ID에 붙은 사진. 글 왼쪽/오른쪽과 너비 비율 */
+  photos?: NotePhoto[]
 }
 
 export function noteIsPinned(note: Pick<NoteWithTags, 'is_pinned'>): boolean {
@@ -383,6 +395,7 @@ type NoteRowDb = {
   source: string
   source_id?: string | null
   created_at: string
+  updated_at?: string | null
   is_pinned?: boolean | null
   sources?: { id: string; title: string } | { id: string; title: string }[] | null
   note_tags?: NoteWithTags['note_tags']
@@ -430,6 +443,7 @@ function mapNoteRowFromDb(
     source_id: row.source_id ?? joined?.id ?? null,
     sources: joined ? { id: joined.id, title: joined.title } : null,
     created_at: row.created_at,
+    updated_at: row.updated_at ?? undefined,
     is_pinned: Boolean(row.is_pinned),
     note_tags: (row.note_tags ?? []).flatMap((nt) => {
       const tag = readJoinedTag(nt)
@@ -456,7 +470,8 @@ function mergeNotePreferringFullTags(
   const nextCount = countNoteTagLinks(next)
   const note_tags =
     nextCount >= prevCount ? next.note_tags : prev.note_tags
-  return { ...next, note_tags }
+  const photos = next.photos !== undefined ? next.photos : prev.photos
+  return { ...next, note_tags, photos }
 }
 
 function sortNotesNewestFirst(rows: NoteWithTags[]): NoteWithTags[] {
@@ -1626,6 +1641,7 @@ const NOTE_LIST_EMBED = `
       source,
       source_id,
       created_at,
+      updated_at,
       is_pinned,
       sources ( id, title ),
       note_tags ( ${NOTE_TAG_JOIN} )
@@ -1635,6 +1651,7 @@ const NOTE_DETAIL_EMBED = `
       source,
       source_id,
       created_at,
+      updated_at,
       is_pinned,
       sources ( id, title ),
       note_tags ( ${NOTE_TAG_JOIN} )
@@ -1650,6 +1667,7 @@ const NOTE_WITH_TAG_FILTER_SELECT = `
       source,
       source_id,
       created_at,
+      updated_at,
       is_pinned,
       sources ( id, title ),
       note_tags!inner ( ${NOTE_TAG_JOIN} )
@@ -1661,6 +1679,7 @@ const NOTE_WITH_TAG_FILTER_DETAIL_SELECT = `
       source,
       source_id,
       created_at,
+      updated_at,
       is_pinned,
       sources ( id, title ),
       note_tags!inner ( ${NOTE_TAG_JOIN} )
@@ -1703,6 +1722,21 @@ function mapListNotes(rows: NoteRowDb[]): NoteWithTags[] {
   return rows.map((r) => mapNoteRowFromDb(r, { complete: false }))
 }
 
+async function attachNotePhotos(notes: NoteWithTags[]): Promise<NoteWithTags[]> {
+  if (notes.length === 0) return notes
+  try {
+    const photos = await fetchNotePhotos(notes.map((note) => note.id))
+    return notes.map((note) => ({ ...note, photos: photos.get(note.id) ?? [] }))
+  } catch (error) {
+    console.error('[태그노트] 메모 사진 조회 실패', error)
+    return notes
+  }
+}
+
+async function mapListNotesWithPhotos(rows: NoteRowDb[]): Promise<NoteWithTags[]> {
+  return attachNotePhotos(mapListNotes(rows))
+}
+
 /** @deprecated 초기 전체 로드 대신 fetchNotesPage 사용 */
 export async function fetchNotesWithTags(): Promise<NoteWithTags[]> {
   const page = await fetchNotesPage()
@@ -1726,7 +1760,7 @@ export async function fetchNotesPage(opts?: {
   })
   const hasMore = rows.length > limit
   const slice = hasMore ? rows.slice(0, limit) : rows
-  return { notes: mapListNotes(slice), hasMore }
+  return { notes: await mapListNotesWithPhotos(slice), hasMore }
 }
 
 /** 태그가 전혀 없는 메모 — note_tags 행이 없는 notes만 (1회 조회) */
@@ -1747,7 +1781,7 @@ export async function fetchNotesPageWithNoTags(opts?: {
   })
   const hasMore = rows.length > limit
   const slice = hasMore ? rows.slice(0, limit) : rows
-  return { notes: mapListNotes(slice), hasMore }
+  return { notes: await mapListNotesWithPhotos(slice), hasMore }
 }
 
 /** 서버에 반영된 한 건만 조회(전체 목록 갈아끼우기 대신 국소 갱신용). */
@@ -1760,7 +1794,77 @@ export async function fetchNoteWithTagsById(
     .eq('id', noteId)
     .single()
   if (error) throw error
-  return mapNoteRowFromDb(data as unknown as NoteRowDb, { complete: true })
+  const [note] = await attachNotePhotos([
+    mapNoteRowFromDb(data as unknown as NoteRowDb, { complete: true }),
+  ])
+  return note!
+}
+
+export type NoteServerRevision = {
+  id: string
+  updated_at: string
+  photos: NotePhotoRevision[]
+}
+
+/** 화면에 그릴 메모가 서버보다 구식인지 가릴 때 쓰는 가벼운 조회 */
+export async function fetchNoteServerRevisions(
+  ids: string[],
+): Promise<Map<string, NoteServerRevision>> {
+  const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))]
+  const out = new Map<string, NoteServerRevision>()
+  if (unique.length === 0) return out
+
+  const pageSize = 80
+  for (let i = 0; i < unique.length; i += pageSize) {
+    const chunk = unique.slice(i, i + pageSize)
+    const { data, error } = await supabase
+      .from('notes')
+      .select('id, updated_at')
+      .in('id', chunk)
+    if (error) throw error
+    const photos = await fetchNotePhotoRevisions(chunk)
+    for (const row of data ?? []) {
+      const id = String((row as { id: string }).id)
+      out.set(id, {
+        id,
+        updated_at: String((row as { updated_at?: string | null }).updated_at ?? ''),
+        photos: photos.get(id) ?? [],
+      })
+    }
+  }
+  return out
+}
+
+export function noteMatchesServerRevision(
+  note: NoteWithTags,
+  revision: NoteServerRevision,
+): boolean {
+  if (!note.updated_at || !revision.updated_at) return false
+  if (note.updated_at !== revision.updated_at) return false
+  if (note.photos === undefined) return false
+  return notePhotoRevisionKey(note.photos) === notePhotoRevisionKey(revision.photos)
+}
+
+/** 서버에서 바뀐 메모만 본문·태그·사진까지 다시 받는다. */
+export async function fetchNotesWithTagsByIds(
+  ids: string[],
+): Promise<NoteWithTags[]> {
+  const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))]
+  if (unique.length === 0) return []
+  const rows: NoteRowDb[] = []
+  const pageSize = 80
+  for (let i = 0; i < unique.length; i += pageSize) {
+    const chunk = unique.slice(i, i + pageSize)
+    const { data, error } = await supabase
+      .from('notes')
+      .select(NOTE_DETAIL_SELECT)
+      .in('id', chunk)
+    if (error) throw error
+    rows.push(...((data ?? []) as unknown as NoteRowDb[]))
+  }
+  return attachNotePhotos(
+    rows.map((row) => mapNoteRowFromDb(row, { complete: true })),
+  )
 }
 
 /** 스크롤 목록용 — 미리보기만 있는 메모의 전체 본문 */
@@ -1794,7 +1898,7 @@ export async function fetchPinnedNotes(): Promise<NoteWithTags[]> {
       .eq('is_pinned', true)
       .order('created_at', { ascending: false }),
   )
-  return mapListNotes(rows)
+  return mapListNotesWithPhotos(rows)
 }
 
 /** 특정 태그 메모 — 최신순 페이지 (전체 note_tags 포함, 1회 조회) */
@@ -1818,7 +1922,7 @@ export async function fetchNotesPageForTag(
   }, { filter: true })
   const hasMore = rows.length > limit
   const slice = hasMore ? rows.slice(0, limit) : rows
-  return { notes: mapListNotes(slice), hasMore }
+  return { notes: await mapListNotesWithPhotos(slice), hasMore }
 }
 
 /** 태그(또는 태그 없음) 클릭 시 — 해당 목록 1페이지만 조회 */
@@ -1931,7 +2035,7 @@ export async function fetchNotesPageForTagIds(
   )
   const hasMore = rows.length > limit
   const slice = hasMore ? rows.slice(0, limit) : rows
-  return { notes: mapListNotes(slice), hasMore }
+  return { notes: await mapListNotesWithPhotos(slice), hasMore }
 }
 
 /** 여러 출처 중 하나에 붙은 메모 — 최신순 페이지 */
@@ -1959,7 +2063,7 @@ export async function fetchNotesPageForSourceIds(
   })
   const hasMore = rows.length > limit
   const slice = hasMore ? rows.slice(0, limit) : rows
-  return { notes: mapListNotes(slice), hasMore }
+  return { notes: await mapListNotesWithPhotos(slice), hasMore }
 }
 
 /** 출처들에 붙은 메모를 페이지 끝까지 모은다 */
@@ -2069,7 +2173,7 @@ export async function fetchNotesPageForSource(
   })
   const hasMore = rows.length > limit
   const slice = hasMore ? rows.slice(0, limit) : rows
-  return { notes: mapListNotes(slice), hasMore }
+  return { notes: await mapListNotesWithPhotos(slice), hasMore }
 }
 
 /** 출처가 전혀 없는 메모 — source_id·출처 텍스트가 모두 비어 있음 */
@@ -2092,7 +2196,7 @@ export async function fetchNotesPageWithNoSource(opts?: {
   const hasMore = rows.length > limit
   const slice = hasMore ? rows.slice(0, limit) : rows
   return {
-    notes: mapListNotes(slice).filter(noteHasNoSource),
+    notes: (await mapListNotesWithPhotos(slice)).filter(noteHasNoSource),
     hasMore,
   }
 }
@@ -2263,6 +2367,7 @@ type NoteRowCore = {
   source: string
   source_id?: string | null
   created_at: string
+  updated_at?: string | null
   is_pinned?: boolean | null
 }
 
@@ -2286,6 +2391,7 @@ function buildNoteWithTags(
     sources:
       srcId && srcTitle ? { id: srcId, title: srcTitle } : null,
     created_at: noteRow.created_at,
+    updated_at: noteRow.updated_at ?? undefined,
     is_pinned: Boolean(noteRow.is_pinned),
     note_tags: tagLinks.map(({ tag_id, name, color_index, parent_id }) => ({
       tag_id,
@@ -2575,6 +2681,22 @@ function canSetTagPrimaryParentId(
   if (tag.is_parent) return false
   if (tagHasChildren(tag.id, tags, links)) return false
   return true
+}
+
+const GUIDE_FOLDER_SEEDED_KEY = 'guide_folder_seeded'
+
+export function isGuideFolderSeeded(
+  metadata: Record<string, unknown> | null | undefined,
+): boolean {
+  return metadata?.[GUIDE_FOLDER_SEEDED_KEY] === true
+}
+
+/** 안내 폴더를 한 번 준 뒤에는 사용자가 지워도 다시 만들지 않는다. */
+export async function markGuideFolderSeeded(): Promise<void> {
+  const { error } = await supabase.auth.updateUser({
+    data: { [GUIDE_FOLDER_SEEDED_KEY]: true },
+  })
+  if (error) throw error
 }
 
 /** 상위 태그 추가 (parent_id 없음, is_parent=true) */
@@ -3005,6 +3127,7 @@ export async function createNoteWithTags(
   source?: string,
   sourceCache: SourceRow[] = [],
   refs?: NoteSaveLinkRefs,
+  isPinned = false,
 ): Promise<NoteWithTags> {
   const trimmed = body.trim()
   const sourceTrim = (source ?? '').trim()
@@ -3064,8 +3187,9 @@ export async function createNoteWithTags(
       body,
       source: sourceRef?.title ?? sourceTrim,
       source_id: sourceRef?.id ?? null,
+      is_pinned: isPinned,
     })
-    .select('id, body, source, source_id, created_at, is_pinned')
+    .select('id, body, source, source_id, created_at, updated_at, is_pinned')
     .single()
   if (nErr) {
     logNoteSaveError('create', 'notes insert', { userId, ...meta }, nErr)
@@ -3153,7 +3277,7 @@ export async function updateNoteWithTags(
       ...(typeof isPinned === 'boolean' ? { is_pinned: isPinned } : {}),
     })
     .eq('id', noteId)
-    .select('id, body, source, source_id, created_at, is_pinned')
+    .select('id, body, source, source_id, created_at, updated_at, is_pinned')
     .maybeSingle()
   if (uErr) {
     logNoteSaveError('update', 'notes update', meta, uErr)
@@ -3240,6 +3364,7 @@ export async function updateNoteWithTags(
 
 export async function deleteNote(noteId: string): Promise<void> {
   /** 메모 삭제는 EditNoteModal에서만 호출 */
+  await deleteNotePhotosForNote(noteId)
   const { error } = await supabase.from('notes').delete().eq('id', noteId)
   if (error) throw error
 }
@@ -3626,7 +3751,7 @@ export async function fetchNotesForDateKey(
       .order('created_at', { ascending: true })
       .limit(500),
   )
-  return mapListNotes(rows)
+  return mapListNotesWithPhotos(rows)
 }
 
 async function fetchNotesByIds(ids: string[]): Promise<NoteWithTags[]> {
@@ -3639,7 +3764,7 @@ async function fetchNotesByIds(ids: string[]): Promise<NoteWithTags[]> {
       .in('id', unique)
       .order('created_at', { ascending: false }),
   )
-  return mapListNotes(rows)
+  return mapListNotesWithPhotos(rows)
 }
 
 /** 메인 검색: FTS/pg_trgm RPC + 검색에 걸린 태그가 붙은 메모 (상한 있음) */

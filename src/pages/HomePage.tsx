@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useOpenOnTap } from '../hooks/useOpenOnTap'
 import { TagComposer, type SelectedTag } from '../components/TagComposer'
 import { SourceComposer, type SelectedSource } from '../components/SourceComposer'
@@ -7,15 +8,16 @@ import { AddBookModal } from '../components/AddBookModal'
 import { AlertModal } from '../components/AlertModal'
 import { SourceSpineCard } from '../components/SourceSpineCard'
 import { SourceCoverPreview } from '../components/SourceCoverPreview'
-import { LinksAllHoverCard } from '../components/LinksAllHoverCard'
 import { EditParentTagModal } from '../components/EditParentTagModal'
 import { EditTagModal } from '../components/EditTagModal'
 import { EditSourceModal } from '../components/EditSourceModal'
 import type { HomeBrowseNavId } from '../components/HomeBrowseNav'
-import { HomeHubScreen } from '../components/HomeHubScreen'
 import { PinnedNotesBoard } from '../components/PinnedNotesBoard'
 import { HomeFolderFileView } from '../components/HomeFolderFileView'
-import { FolderMemosView } from '../components/FolderMemosView'
+import {
+  FolderMemosView,
+  type KkamjiPageNav,
+} from '../components/FolderMemosView'
 import {
   FolderScrollWithTagJump,
   jumpTagsAttr,
@@ -27,14 +29,23 @@ import { NoteViewModal } from '../components/NoteViewModal'
 import { AppSplashScreen } from '../components/AppSplashScreen'
 import { AddNoteModal } from '../components/AddNoteModal'
 import { ListPinIcon } from '../components/ListPinIcon'
+import { MemoBodyWithPhotos } from '../components/MemoBodyWithPhotos'
+import {
+  saveNotePhotos,
+  type NotePhotoDraft,
+} from '../lib/notePhotosApi'
 import { TagNotesPullStatus } from '../components/TagNotesPullStatus'
 import { useAuth } from '../contexts/useAuth'
 import {
   createNoteWithTags,
   createParentTag,
+  isGuideFolderSeeded,
+  markGuideFolderSeeded,
   fetchNoteWithTagsById,
+  fetchNotesWithTagsByIds,
+  fetchNoteServerRevisions,
+  noteMatchesServerRevision,
   fetchNoteBodiesByIds,
-  fetchPinnedNotes,
   noteIsPinned,
   fetchNoteContextPinnedIds,
   setNoteContextPinned,
@@ -95,7 +106,9 @@ import {
   displayTagName,
   formatHashtagLabel,
   DEFAULT_FOLDER_NAME,
+  GUIDE_FOLDER_NAME,
   findDefaultFolder,
+  findGuideFolder,
   getParentTags,
   getTagsForTagViewRail,
   isBooksRailParentTag,
@@ -132,6 +145,7 @@ import {
   sortSourcesForAllLinksView,
   SOURCE_CATEGORY_UNCategorized,
   SOURCE_SHELF_NONE,
+  SOURCE_SHELF_NONE_KEY,
   sourceTitleKey,
   type LinksViewMode,
 } from '../lib/sourceUtils'
@@ -144,7 +158,6 @@ import { ModalSegmentTabs } from '../components/ModalSegmentTabs'
 import { HomeBrowseRailIndex } from '../components/HomeBrowseRailIndex'
 import { HomeDateViewRail } from '../components/HomeDateViewRail'
 import { useParentRailHorizontalTouch } from '../hooks/useParentRailHorizontalTouch'
-import { MemoBodyContent } from '../components/MemoBodyContent'
 import { MemoNoteEditor } from '../components/MemoNoteEditor'
 import {
   readHomeSnapshotCache,
@@ -156,6 +169,7 @@ import {
   parseNotePasteWithTrailingUrl,
 } from '../lib/pasteNoteFormat'
 import { isSupabaseConfigured } from '../lib/supabase'
+import { isAppAdminUser } from '../lib/adminAccess'
 import { AccountModal } from '../components/AccountModal'
 import tagIconUrl from '../assets/tag-icon.png'
 import searchGlassIconUrl from '../assets/search-glass-icon.png'
@@ -163,10 +177,11 @@ import bookAddIconUrl from '../assets/book-add-icon.svg'
 import noteAddIconUrl from '../assets/note-add-icon.png'
 import homeMenuIconUrl from '../assets/home-menu-icon.png'
 import folderDockIconUrl from '../assets/home-hub-icon-folder.png'
-import tagViewDockIconUrl from '../assets/tag-view-dock-icon.png'
 import backIconUrl from '../assets/back-icon.png'
 import memoViewScrollIconUrl from '../assets/memo-view-scroll.svg'
 import memoViewKkamjiIconUrl from '../assets/memo-view-kkamji.svg'
+import kkamjiCaretLeftUrl from '../assets/kkamji-caret-left.png'
+import kkamjiCaretRightUrl from '../assets/kkamji-caret-right.png'
 
 import userCircleIconUrl from '../assets/user-circle-icon.png'
 
@@ -174,11 +189,6 @@ const LINKS_VIEW_TABS = [
   { id: 'all', label: '전체' },
   { id: 'category', label: '분류' },
   { id: 'shelf', label: '개인' },
-] as const
-
-const BOOKS_MEMO_VIEW_TABS = [
-  { id: 'scroll', label: '스크롤', icon: memoViewScrollIconUrl },
-  { id: 'page', label: '깜지', icon: memoViewKkamjiIconUrl },
 ] as const
 
 type BooksMemoViewMode = 'page' | 'scroll'
@@ -350,9 +360,7 @@ function NoteBoardCard({
     </span>
   ) : null
 
-  const sheetArticleProps = body
-    ? { role: 'button' as const, tabIndex: 0 }
-    : {}
+  const sheetArticleProps = body ? { tabIndex: 0 } : {}
 
   const showSheetSourceInMeta = !hideSourceInMeta
   const showSheetDateInMeta = !hideDateInMeta
@@ -391,8 +399,8 @@ function NoteBoardCard({
       }${contextPinned ? ' note-board-sheet-memo--pinned' : ''}`}
     >
       {pinMark}
-      {body ? (
-        <MemoBodyContent as="span" body={body} emptyLabel="내용 없음" />
+      {body || note.photos?.length ? (
+        <MemoBodyWithPhotos as="span" body={body} photos={note.photos} emptyLabel="내용 없음" />
       ) : !sheetInlineSource ? (
         <span>내용 없음</span>
       ) : null}
@@ -453,7 +461,7 @@ function NoteBoardCard({
             onView(note, excludeTagId ?? null)
           }
         }}
-        {...(body ? { role: 'button' as const, tabIndex: 0 } : {})}
+        {...(body ? { tabIndex: 0 } : {})}
       >
         <table className="note-board-sheet-table">
           <tbody>
@@ -491,7 +499,7 @@ function NoteBoardCard({
           onView(note, excludeTagId ?? null)
         }
       }}
-      {...(body ? { role: 'button' as const, tabIndex: 0 } : {})}
+      {...(body ? { tabIndex: 0 } : {})}
     >
       {pinMark}
       {visibleTags.length > 0 ? (
@@ -521,10 +529,10 @@ function NoteBoardCard({
       ) : null}
       <div
         className={`note-board-card-preview${
-          !body ? ' note-board-card-preview--empty' : ''
+          !body && !note.photos?.length ? ' note-board-card-preview--empty' : ''
         }`}
       >
-        <MemoBodyContent as="span" body={body} emptyLabel="내용 없음" />
+        <MemoBodyWithPhotos as="span" body={body} photos={note.photos} emptyLabel="내용 없음" />
       </div>
       <div className="note-board-card-meta">
         {src ? (
@@ -722,7 +730,6 @@ function NoteBoardSheetMemoCell({
       className={`note-board-sheet-memo${
         !body && !src ? ' note-board-sheet-memo--empty' : ''
       }${contextPinned ? ' note-board-sheet-memo--pinned' : ''}`}
-      role={body ? 'button' : undefined}
       tabIndex={body ? 0 : undefined}
       {...openNote}
       onKeyDown={(e) => {
@@ -738,8 +745,8 @@ function NoteBoardSheetMemoCell({
           <ListPinIcon className="note-board-pin-icon" />
         </span>
       ) : null}
-      {body ? (
-        <MemoBodyContent as="span" body={body} emptyLabel="내용 없음" />
+      {body || note.photos?.length ? (
+        <MemoBodyWithPhotos as="span" body={body} photos={note.photos} emptyLabel="내용 없음" />
       ) : !sheetInlineSource ? (
         <span>내용 없음</span>
       ) : null}
@@ -1185,7 +1192,7 @@ function HomeQuickActionButtons({
       {showSearch ? (
       <button
         type="button"
-        className="btn btn--icon home-search-toggle-btn home-shelf-glass-btn"
+        className="shelf-dock-btn"
         aria-label={searchActive ? '검색 닫기' : '검색 열기'}
         title={searchActive ? '검색 닫기' : '검색'}
         disabled={!canUseCompose}
@@ -1232,7 +1239,7 @@ function HomeQuickActionButtons({
       ) : showAddBookCompose ? (
       <button
         type="button"
-        className="home-add-text-btn home-shelf-glass-btn"
+        className="shelf-dock-btn"
         disabled={!canUseCompose}
         aria-label="책 추가"
         title="책 추가"
@@ -1261,7 +1268,7 @@ function HomeQuickActionButtons({
       ) : (
       <button
         type="button"
-        className="home-add-text-btn home-shelf-glass-btn"
+        className="shelf-dock-btn"
         disabled={!canUseCompose}
         aria-label="노트 추가"
         title="노트 추가"
@@ -1445,6 +1452,7 @@ function filterLocalNotesForSourcePull(
 }
 
 export function HomePage() {
+  const navigate = useNavigate()
   const { user, signOut, subscription, refreshSubscription } = useAuth()
 
   const refreshAccountSubscription = useCallback(() => {
@@ -1453,6 +1461,7 @@ export function HomePage() {
   const [tagSearch, setTagSearch] = useState('')
   const [bootstrapTags, setBootstrapTags] = useState<SelectedTag[]>([])
   const [bootstrapBody, setBootstrapBody] = useState('')
+  const [bootstrapPhotos, setBootstrapPhotos] = useState<NotePhotoDraft[]>([])
   const [bootstrapSource, setBootstrapSource] = useState<SelectedSource | null>(null)
   const [allTags, setAllTags] = useState<TagRow[]>([])
   const [tagParentLinks, setTagParentLinks] = useState<TagParentLink[]>([])
@@ -1503,7 +1512,6 @@ export function HomePage() {
   const [previewSpineHeight, setPreviewSpineHeight] = useState(160)
   const [coverOpeningId, setCoverOpeningId] = useState<string | null>(null)
   const skipPreviewScrollCloseRef = useRef(false)
-  const [hoverSourceId, setHoverSourceId] = useState<string | null>(null)
   const COVER_OPEN_MS = 560
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   /** 상위태그 모드 — 하위 태그 메모만 닫아도 펼친 상위 스파인 유지 */
@@ -1534,20 +1542,24 @@ export function HomePage() {
   const [folderListQuery, setFolderListQuery] = useState('')
   const folderListSearchRef = useRef<HTMLInputElement>(null)
   const [homeBrowseNav, setHomeBrowseNav] = useState<HomeBrowseNavId>('links')
-  const [homeHubOpen, setHomeHubOpen] = useState(true)
+  const [homeHubOpen, setHomeHubOpen] = useState(false)
   const [pinnedBoardOpen, setPinnedBoardOpen] = useState(false)
   const [pinnedNotes, setPinnedNotes] = useState<NoteWithTags[]>([])
-  const [pinnedNotesLoading, setPinnedNotesLoading] = useState(false)
+  const [pinnedNotesLoading] = useState(false)
   const [pinnedNotesError, setPinnedNotesError] = useState<string | null>(null)
   const [contextPinnedIds, setContextPinnedIds] = useState<Set<string>>(
     () => new Set(),
   )
   /** 태그 필터·pull에 쓰는 뷰 맥락 (browse nav와 다를 수 있음) */
   const [tagFilterNav, setTagFilterNav] = useState<HomeBrowseNavId>('links')
-  const [linksViewMode, setLinksViewMode] = useState<LinksViewMode>('all')
+  const [linksViewMode, setLinksViewMode] = useState<LinksViewMode>('shelf')
   const [justAddedSourceId, setJustAddedSourceId] = useState<string | null>(null)
   const [booksMemoViewMode, setBooksMemoViewMode] =
     useState<BooksMemoViewMode>('scroll')
+  const [kkamjiPageNav, setKkamjiPageNav] = useState<KkamjiPageNav | null>(null)
+  const onKkamjiPageNavChange = useCallback((nav: KkamjiPageNav | null) => {
+    setKkamjiPageNav(nav)
+  }, [])
   const [measuredSpineSizeById, setMeasuredSpineSizeById] = useState<
     Record<string, { width: number; height: number }>
   >({})
@@ -1588,6 +1600,7 @@ export function HomePage() {
   const tagParentLinksRef = useRef(tagParentLinks)
   const folderSourceLinksRef = useRef(folderSourceLinks)
   const ensuringDefaultFolderRef = useRef(false)
+  const ensuringGuideFolderRef = useRef(false)
   const allSourcesRef = useRef(allSources)
   useEffect(() => {
     notesRef.current = notes
@@ -2119,6 +2132,13 @@ export function HomePage() {
       setFocusMemoId(note.id)
       setAllTags((prev) => mergeTagsFromNoteIntoAllTags(prev, note))
       setAllSources((prev) => mergeSourcesFromNoteIntoAllSources(prev, note))
+      setPinnedNotes((prev) => {
+        const without = prev.filter(
+          (n) => n.id !== note.id && n.id !== opts?.replacingId,
+        )
+        if (opts?.pending || !noteIsPinned(note)) return without
+        return [note, ...without]
+      })
       setTagSearch('')
       setSaveError(null)
       void refreshHomeTagCounts()
@@ -2320,6 +2340,45 @@ export function HomePage() {
     allTags,
     tagParentLinks,
     ensureDefaultFolder,
+  ])
+
+  const ensureGuideFolder = useCallback(async (): Promise<void> => {
+    if (!user?.id) return
+    if (isGuideFolderSeeded(user.user_metadata)) return
+    const existing = findGuideFolder(
+      allTagsRef.current,
+      tagParentLinksRef.current,
+    )
+    if (!existing) {
+      const row = await createParentTag(GUIDE_FOLDER_NAME, user.id, {
+        existingTags: allTagsRef.current,
+      })
+      applyTagUpdated(row)
+    }
+    await markGuideFolderSeeded()
+  }, [user?.id, user?.user_metadata, applyTagUpdated])
+
+  useEffect(() => {
+    if (!user?.id || !homeDataReady || loading || loadError) return
+    if (isGuideFolderSeeded(user.user_metadata)) {
+      ensuringGuideFolderRef.current = false
+      return
+    }
+    if (ensuringGuideFolderRef.current) return
+    ensuringGuideFolderRef.current = true
+    void ensureGuideFolder().catch((e) => {
+      ensuringGuideFolderRef.current = false
+      console.error('[태그노트] 사용 방법 폴더 생성 실패', e)
+    })
+  }, [
+    user?.id,
+    user?.user_metadata,
+    homeDataReady,
+    loading,
+    loadError,
+    allTags,
+    tagParentLinks,
+    ensureGuideFolder,
   ])
 
   const applyTagParentSynced = useCallback(
@@ -3399,6 +3458,9 @@ export function HomePage() {
     setTagPullEntry(null)
     setViewingNote(null)
     syncTagPullEntryForSelection(null)
+    setHomeBrowseNav('links')
+    setTagFilterNav('links')
+    tagFilterNavRef.current = 'links'
   }
 
   function collapseLinksSourceRail() {
@@ -3414,44 +3476,20 @@ export function HomePage() {
     setSourceNotesHasMore(false)
   }
 
-  function enterBrowseFromHub(id: HomeBrowseNavId) {
-    setHomeHubOpen(false)
-    selectBrowseNav(id)
-  }
-
   function returnToHomeHub() {
     setPinnedBoardOpen(false)
     setPinnedNotesError(null)
-    setHomeHubOpen(true)
+    setHomeHubOpen(false)
     setAccountModalOpen(false)
     collapseBooksParentRail()
-  }
-
-  const loadPinnedNotes = useCallback(async () => {
-    setPinnedNotesLoading(true)
-    setPinnedNotesError(null)
-    try {
-      const rows = await fetchPinnedNotes()
-      setPinnedNotes(rows)
-    } catch (e) {
-      setPinnedNotesError(
-        supabaseErrorMessage(e, '고정 메모를 불러오지 못했습니다.'),
-      )
-    } finally {
-      setPinnedNotesLoading(false)
-    }
-  }, [])
-
-  function openPinnedBoard() {
-    setPinnedBoardOpen(true)
-    setHomeHubOpen(false)
-    void loadPinnedNotes()
+    selectBrowseNav('links')
+    setLinksViewMode('all')
   }
 
   function closePinnedBoard() {
     setPinnedBoardOpen(false)
     setPinnedNotesError(null)
-    setHomeHubOpen(true)
+    setHomeHubOpen(false)
   }
 
   function selectBrowseNav(id: HomeBrowseNavId) {
@@ -3491,6 +3529,7 @@ export function HomePage() {
   }
 
   function enterFolderView(folderId: string) {
+    dismissShelfSearch()
     setHomeHubOpen(false)
     setHomeBrowseNav('books')
     setTagFilterNav('books')
@@ -3626,10 +3665,22 @@ export function HomePage() {
     setViewingNote(null)
   }
 
+  function dismissShelfSearch() {
+    setTagSearch('')
+    setSearchNotesResult(null)
+    setSearchError(null)
+    setSearchOpen(false)
+    setFolderListSearchOpen(false)
+    setFolderListQuery('')
+    searchInputRef.current?.blur()
+    folderListSearchRef.current?.blur()
+  }
+
   function openSourceCoverPreview(
     sourceId: string,
     event: { currentTarget: EventTarget & HTMLElement },
   ) {
+    dismissShelfSearch()
     if (isSourceViewNoneId(sourceId)) {
       openSourceMemosFlip(sourceId)
       return
@@ -3687,13 +3738,8 @@ export function HomePage() {
   useEffect(() => {
     if (homeBrowseNav !== 'links') {
       closeSourceCoverPreview()
-      setHoverSourceId(null)
     }
   }, [homeBrowseNav])
-
-  useEffect(() => {
-    if (linksViewMode !== 'all') setHoverSourceId(null)
-  }, [linksViewMode])
 
   useLayoutEffect(() => {
     if (!previewSourceId) return
@@ -3833,27 +3879,107 @@ export function HomePage() {
     }
   }, [])
 
-  const hydrateNoteBody = useCallback(async (note: NoteWithTags) => {
-    if (note.body_complete !== false) return note
-    const fresh = await fetchNoteWithTagsById(note.id)
-    setNotes((prev) =>
-      prev.some((n) => n.id === fresh.id)
-        ? prev.map((n) => (n.id === fresh.id ? fresh : n))
-        : prev,
-    )
-    patchNoteInViewCaches({ note: fresh })
-    return fresh
-  }, [patchNoteInViewCaches])
+  const applyServerNotes = useCallback(
+    (freshNotes: NoteWithTags[]) => {
+      if (freshNotes.length === 0) return
+      const byId = new Map(freshNotes.map((note) => [note.id, note]))
+      const replace = (list: NoteWithTags[]) =>
+        list.map((note) => byId.get(note.id) ?? note)
+      setNotes((prev) => replace(prev))
+      setPinnedNotes((prev) => replace(prev))
+      setViewingNote((cur) => (cur ? (byId.get(cur.id) ?? cur) : cur))
+      for (const fresh of freshNotes) {
+        patchNoteInViewCaches({ note: fresh })
+        setAllTags((prev) => mergeTagsFromNoteIntoAllTags(prev, fresh))
+      }
+    },
+    [patchNoteInViewCaches],
+  )
+
+  const refreshStaleNotesFromServer = useCallback(
+    async (ids: string[]) => {
+      const unique = [...new Set(ids.filter(Boolean))]
+      if (unique.length === 0) return
+      const revisions = await fetchNoteServerRevisions(unique)
+      const copies = new Map<string, NoteWithTags[]>()
+      const remember = (note: NoteWithTags) => {
+        const list = copies.get(note.id) ?? []
+        list.push(note)
+        copies.set(note.id, list)
+      }
+      for (const note of notesRef.current) remember(note)
+      for (const note of pinnedNotes) remember(note)
+      if (viewingNote) remember(viewingNote)
+      if (tagPullEntry) {
+        for (const note of tagPullEntry.notes) remember(note)
+      }
+      if (sourcePullEntry) {
+        for (const note of sourcePullEntry.notes) remember(note)
+      }
+
+      const missing: string[] = []
+      const stale: string[] = []
+      for (const id of unique) {
+        const revision = revisions.get(id)
+        if (!revision) {
+          missing.push(id)
+          continue
+        }
+        const held = copies.get(id) ?? []
+        if (
+          held.length === 0 ||
+          held.some((note) => !noteMatchesServerRevision(note, revision))
+        ) {
+          stale.push(id)
+        }
+      }
+      for (const id of missing) applyNoteDeleted(id)
+      if (stale.length === 0) return
+      const fresh = await fetchNotesWithTagsByIds(stale)
+      applyServerNotes(fresh)
+      const found = new Set(fresh.map((note) => note.id))
+      for (const id of stale) {
+        if (!found.has(id)) applyNoteDeleted(id)
+      }
+    },
+    [
+      applyNoteDeleted,
+      applyServerNotes,
+      pinnedNotes,
+      sourcePullEntry,
+      tagPullEntry,
+      viewingNote,
+    ],
+  )
+
+  const hydrateNoteBody = useCallback(
+    async (note: NoteWithTags) => {
+      const revisions = await fetchNoteServerRevisions([note.id])
+      const revision = revisions.get(note.id)
+      if (!revision) {
+        applyNoteDeleted(note.id)
+        return note
+      }
+      if (
+        note.body_complete !== false &&
+        noteMatchesServerRevision(note, revision)
+      ) {
+        return note
+      }
+      const fresh = await fetchNoteWithTagsById(note.id)
+      applyServerNotes([fresh])
+      return fresh
+    },
+    [applyNoteDeleted, applyServerNotes],
+  )
 
   const openViewNote = useCallback(
     (note: NoteWithTags, contextTagId?: string | null) => {
       setViewingNote(note)
       setViewingNoteContextTagId(contextTagId ?? null)
-      if (note.body_complete === false) {
-        void hydrateNoteBody(note).then((fresh) => {
-          setViewingNote((cur) => (cur?.id === fresh.id ? fresh : cur))
-        })
-      }
+      void hydrateNoteBody(note).then((fresh) => {
+        setViewingNote((cur) => (cur?.id === fresh.id ? fresh : cur))
+      })
     },
     [hydrateNoteBody],
   )
@@ -3862,11 +3988,9 @@ export function HomePage() {
     setViewingNote(null)
     setViewingNoteContextTagId(null)
     setEditingNote(note)
-    if (note.body_complete === false) {
-      void hydrateNoteBody(note).then((fresh) => {
-        setEditingNote((cur) => (cur?.id === fresh.id ? fresh : cur))
-      })
-    }
+    void hydrateNoteBody(note).then((fresh) => {
+      setEditingNote((cur) => (cur?.id === fresh.id ? fresh : cur))
+    })
   }
 
   const clearFocusMemoId = useCallback(() => {
@@ -3904,6 +4028,57 @@ export function HomePage() {
     notesForSelectedTag,
     selectedSourceId,
   ])
+
+  const displayedMemoIds = useMemo(() => {
+    const ids = new Set<string>()
+    const add = (list: NoteWithTags[]) => {
+      for (const note of list) ids.add(note.id)
+    }
+    if (pinnedBoardOpen) add(pinnedNotes)
+    if (notesMatchingSearch.length > 0) add(notesMatchingSearch)
+    if (selectedSourceId) add(notesForSelectedSource)
+    if (folderPullId || selectedTagId) add(notesForSelectedTag)
+    if (homeBrowseNav === 'dates' || selectedDateKey) add(notes)
+    if (viewingNote) ids.add(viewingNote.id)
+    return [...ids].sort().join(',')
+  }, [
+    folderPullId,
+    homeBrowseNav,
+    notes,
+    notesForSelectedSource,
+    notesForSelectedTag,
+    notesMatchingSearch,
+    pinnedBoardOpen,
+    pinnedNotes,
+    selectedDateKey,
+    selectedSourceId,
+    selectedTagId,
+    viewingNote,
+  ])
+
+  useEffect(() => {
+    if (!displayedMemoIds) return
+    const ids = displayedMemoIds.split(',')
+    let cancelled = false
+    const run = () => {
+      void refreshStaleNotesFromServer(ids).catch((error) => {
+        if (!cancelled) {
+          console.warn('[태그노트] 메모 최신 내용 확인 실패', error)
+        }
+      })
+    }
+    run()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') run()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [displayedMemoIds, refreshStaleNotesFromServer])
 
   async function loadMoreTagNotes() {
     const entry = tagPullEntry
@@ -4233,10 +4408,12 @@ export function HomePage() {
           tags: bootstrapTags.map((t) => ({ id: t.id, name: t.name })),
         },
       )
+      const savedPhotos = await saveNotePhotos(user.id, note.id, bootstrapPhotos)
       setBootstrapBody('')
+      setBootstrapPhotos([])
       setBootstrapSource(null)
       setBootstrapTags([])
-      applyNoteCreated(note)
+      applyNoteCreated({ ...note, photos: savedPhotos })
     } catch (e) {
       console.error('[태그노트] HomePage 첫 메모 저장 실패', {
         bodyLength: saveBody.length,
@@ -4355,12 +4532,12 @@ export function HomePage() {
     homeBrowseNav === 'books' && !booksRailExpandedParentId && !showBootstrap
 
   const foldersForFileView = useMemo(() => {
-    const q = folderListQuery.trim().toLowerCase()
+    const q = (folderListQuery.trim() || tagSearch.trim()).toLowerCase()
     if (!q) return parentTagsForRail
     return parentTagsForRail.filter((folder) =>
       displayTagName(folder.name).toLowerCase().includes(q),
     )
-  }, [parentTagsForRail, folderListQuery])
+  }, [parentTagsForRail, folderListQuery, tagSearch])
 
   const folderShelfGroups = useMemo(() => {
     if (folderBookshelves.length === 0) return null
@@ -4370,6 +4547,20 @@ export function HomePage() {
       false,
     )
   }, [folderBookshelves, foldersForFileView, folderListQuery])
+
+  const combinedFolderShelves = useMemo(() => {
+    if (folderShelfGroups && folderShelfGroups.length > 0) {
+      return folderShelfGroups.filter((shelf) => shelf.folders.length > 0)
+    }
+    if (foldersForFileView.length === 0) return []
+    return [
+      {
+        id: SOURCE_SHELF_NONE_KEY,
+        name: SOURCE_SHELF_NONE,
+        folders: foldersForFileView,
+      },
+    ]
+  }, [folderShelfGroups, foldersForFileView])
 
   const booksParentRailLocked = Boolean(
     homeBrowseNav === 'books' && booksRailExpandedParentId,
@@ -4456,18 +4647,13 @@ export function HomePage() {
     [sourcesForLinkModeRail],
   )
 
-  const linksAllHoverSource = useMemo(() => {
-    if (linksViewMode !== 'all' || selectedSourceId) return null
-    const id = hoverSourceId ?? previewSourceId
-    if (!id || isSourceViewNoneId(id)) return null
-    return sourcesForAllLinksView.find((row) => row.id === id) ?? null
-  }, [
-    linksViewMode,
-    selectedSourceId,
-    hoverSourceId,
-    previewSourceId,
-    sourcesForAllLinksView,
-  ])
+  const allViewHasBooks = useMemo(
+    () =>
+      sourcesForAllLinksView.some((source) => !isSourceViewNoneId(source.id)),
+    [sourcesForAllLinksView],
+  )
+  const allViewHasFolders = foldersForFileView.length > 0
+  const allViewStacked = allViewHasBooks && allViewHasFolders
 
   const maxBookStandingMm = useMemo(() => {
     let max = 0
@@ -4614,6 +4800,22 @@ export function HomePage() {
   const showRailViewport =
     !showBootstrap && (effectiveShowBrowseRail || showSearchRail)
 
+  /** 책장 — 메뉴·검색·책 추가를 항상 보이는 하단 막대에 둠 */
+  const showShelfDock =
+    (homeBrowseNav === 'links' || homeBrowseNav === 'books') &&
+    !selectedSourceId &&
+    !booksRailExpandedParentId &&
+    !showBootstrap
+
+  /** 책장 검색창은 책장 위에 항상 둔다 */
+  const shelfSearchOpen = showShelfDock
+
+  /** 검색어가 있을 때만 전체에서 찾는다 */
+  const linksShelfViewMode =
+    homeBrowseNav === 'links' && !selectedSourceId && hasActiveSearch
+      ? 'all'
+      : linksViewMode
+
   const browseRailAriaLabel =
     homeBrowseNav === 'books'
       ? '폴더'
@@ -4622,9 +4824,9 @@ export function HomePage() {
         : homeBrowseNav === 'dates'
           ? '날짜'
           : homeBrowseNav === 'links'
-          ? linksViewMode === 'all'
+          ? linksShelfViewMode === 'all'
             ? '전체'
-            : linksViewMode === 'shelf'
+            : linksShelfViewMode === 'shelf'
               ? '개인'
               : '분류'
           : '출처'
@@ -4754,15 +4956,8 @@ export function HomePage() {
   const showAddBookCompose =
     homeBrowseNav === 'links' && !hasActiveSearch && !selectedSourceId
 
-  /** 책장 — 메뉴·검색·책 추가를 항상 보이는 하단 막대에 둠 */
-  const showShelfDock =
-    homeBrowseNav === 'links' && !selectedSourceId && !showBootstrap
-
-  /** 책장 검색 — 책 정보 칸 자리에 검색창을 둠 */
-  const shelfSearchOpen = showShelfDock && (searchOpen || hasActiveSearch)
-
   /** 폴더 목록 — 메뉴·검색·폴더 추가·메모 추가를 같은 하단 막대에 둠 */
-  const showFolderDock = showFolderListSearch
+  const showFolderDock = false
 
   /** 태그 뷰 — 홈·검색·메모 추가를 같은 하단 막대에 둠. 태그 메모 화면도 같은 막대. */
   const showTagDock = homeBrowseNav === 'tags' && !showBootstrap
@@ -5086,16 +5281,29 @@ export function HomePage() {
   }
 
   useEffect(() => {
-    if (!searchOpen) return
-    const timer = window.setTimeout(() => searchInputRef.current?.focus(), 0)
-    return () => window.clearTimeout(timer)
-  }, [searchOpen])
+    if (!showShelfDock || !hasActiveSearch) return
+    const onClick = (event: MouseEvent) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('.links-shelf-search')) return
+      dismissShelfSearch()
+    }
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  }, [hasActiveSearch, showShelfDock])
 
   useEffect(() => {
     if (showFolderListSearch) return
     setFolderListSearchOpen(false)
     setFolderListQuery('')
   }, [showFolderListSearch])
+
+  useEffect(() => {
+    if (homeBrowseNav !== 'books' || booksRailExpandedParentId) return
+    setHomeBrowseNav('links')
+    setTagFilterNav('links')
+    tagFilterNavRef.current = 'links'
+  }, [homeBrowseNav, booksRailExpandedParentId])
 
   useEffect(() => {
     if (!folderListSearchOpen) return
@@ -5200,7 +5408,7 @@ export function HomePage() {
           onBack={closePinnedBoard}
         >
           <InlineRailNotesPanel
-            tagLabel="고정된 메모"
+            tagLabel="즐겨찾기"
             tagId=""
             tagCatalog={tagCatalogMap}
             sourceCatalog={sourceCatalogMap}
@@ -5215,19 +5423,9 @@ export function HomePage() {
             }}
             sheetLayout
             sheetFolderMode
-            emptyHint="고정한 메모가 없어요."
+            emptyHint="즐겨찾기한 메모가 없어요."
           />
         </PinnedNotesBoard>
-      ) : homeHubOpen ? (
-        <HomeHubScreen
-          onSelectView={enterBrowseFromHub}
-          onOpenAccount={() => setAccountModalOpen(true)}
-          onOpenSearch={() => {
-            enterBrowseFromHub(homeBrowseNav)
-            setSearchOpen(true)
-          }}
-          onOpenPins={openPinnedBoard}
-        />
       ) : (
       <div
         className={
@@ -5244,17 +5442,23 @@ export function HomePage() {
                   homeBrowseNav === 'links' ||
                   (homeBrowseNav === 'books' && booksRailExpandedParentId) ||
                   (homeBrowseNav === 'tags' && tagViewDrillDown)
-                    ? 'home-hub-back home-shelf-glass-btn'
+                    ? 'shelf-dock-btn'
                     : 'home-hub-back'
                 }
                 aria-label={
-                  (homeBrowseNav === 'books' && booksRailExpandedParentId) ||
-                  (homeBrowseNav === 'links' && selectedSourceId) ||
-                  (homeBrowseNav === 'tags' && tagViewDrillDown)
-                    ? '뒤로'
-                    : '메뉴'
+                  showBooksMemoViewTabs
+                    ? '홈'
+                    : (homeBrowseNav === 'books' && booksRailExpandedParentId) ||
+                        (homeBrowseNav === 'links' && selectedSourceId) ||
+                        (homeBrowseNav === 'tags' && tagViewDrillDown)
+                      ? '뒤로'
+                      : '메뉴'
                 }
                 onClick={() => {
+                  if (showBooksMemoViewTabs) {
+                    returnToHomeHub()
+                    return
+                  }
                   if (
                     homeBrowseNav === 'books' &&
                     booksRailExpandedParentId
@@ -5273,7 +5477,16 @@ export function HomePage() {
                   returnToHomeHub()
                 }}
               >
-                {(homeBrowseNav === 'books' && booksRailExpandedParentId) ||
+                {showBooksMemoViewTabs ? (
+                  <img
+                    src={homeMenuIconUrl}
+                    alt=""
+                    className="btn--icon-img"
+                    width={22}
+                    height={22}
+                    decoding="async"
+                  />
+                ) : (homeBrowseNav === 'books' && booksRailExpandedParentId) ||
                 (homeBrowseNav === 'links' && selectedSourceId) ||
                 (homeBrowseNav === 'tags' && tagViewDrillDown) ? (
                   <img
@@ -5304,7 +5517,7 @@ export function HomePage() {
                 <div className="home-bottom-links-mode">
                   <ModalSegmentTabs
                     tabs={LINKS_VIEW_TABS}
-                    activeId={linksViewMode}
+                    activeId={linksShelfViewMode}
                     onChange={(id) =>
                       setLinksViewMode(id as LinksViewMode)
                     }
@@ -5314,15 +5527,70 @@ export function HomePage() {
               </div>
             ) : showBooksMemoViewTabs ? (
               <div className="home-top-chrome-center">
-                <div className="home-bottom-links-mode">
-                  <ModalSegmentTabs
-                    tabs={BOOKS_MEMO_VIEW_TABS}
-                    activeId={booksMemoViewMode}
-                    onChange={(id) =>
-                      setBooksMemoViewMode(id as BooksMemoViewMode)
+                <div className="memo-view-dock">
+                  <button
+                    type="button"
+                    className="shelf-dock-btn"
+                    aria-label={
+                      booksMemoViewMode === 'page' ? '스크롤 보기' : '깜지 보기'
                     }
-                    ariaLabel="메모 보기 방식"
-                  />
+                    title={
+                      booksMemoViewMode === 'page' ? '스크롤 보기' : '깜지 보기'
+                    }
+                    onClick={() =>
+                      setBooksMemoViewMode((mode) =>
+                        mode === 'page' ? 'scroll' : 'page',
+                      )
+                    }
+                  >
+                    <img
+                      src={
+                        booksMemoViewMode === 'page'
+                          ? memoViewScrollIconUrl
+                          : memoViewKkamjiIconUrl
+                      }
+                      alt=""
+                      width={20}
+                      height={20}
+                      decoding="async"
+                    />
+                  </button>
+                  {booksMemoViewMode === 'page' ? (
+                    <>
+                      <button
+                        type="button"
+                        className="shelf-dock-btn"
+                        aria-label="이전 장"
+                        title="이전 장"
+                        disabled={!kkamjiPageNav?.canPrev}
+                        onClick={() => kkamjiPageNav?.goPrev()}
+                      >
+                        <img
+                          src={kkamjiCaretLeftUrl}
+                          alt=""
+                          width={20}
+                          height={20}
+                          decoding="async"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        className="shelf-dock-btn"
+                        aria-label="다음 장"
+                        title="다음 장"
+                        disabled={!kkamjiPageNav?.canNext}
+                        onClick={() => kkamjiPageNav?.goNext()}
+                      >
+                        <img
+                          src={kkamjiCaretRightUrl}
+                          alt=""
+                          width={20}
+                          height={20}
+                          decoding="async"
+                        />
+                      </button>
+                    </>
+                  ) : null}
                 </div>
               </div>
             ) : null}
@@ -5374,16 +5642,14 @@ export function HomePage() {
             </button>
             <button
               type="button"
-              className={`shelf-dock-btn${
-                searchOpen || hasActiveSearch ? ' shelf-dock-btn--active' : ''
-              }`}
-              aria-label={searchOpen || hasActiveSearch ? '검색 닫기' : '검색 열기'}
-              title={searchOpen || hasActiveSearch ? '검색 닫기' : '검색'}
+              className="shelf-dock-btn"
+              aria-label="책 추가"
+              title="책 추가"
               disabled={!canUseCompose}
-              onClick={() => toggleSearch()}
+              onClick={() => setAddBookModalOpen(true)}
             >
               <img
-                src={searchGlassIconUrl}
+                src={bookAddIconUrl}
                 alt=""
                 width={20}
                 height={20}
@@ -5393,13 +5659,47 @@ export function HomePage() {
             <button
               type="button"
               className="shelf-dock-btn"
-              aria-label="책 추가"
-              title="책 추가"
+              aria-label="폴더 추가"
+              title="폴더 추가"
               disabled={!canUseCompose}
-              onClick={() => setAddBookModalOpen(true)}
+              onClick={() => openAddParentTag()}
             >
               <img
-                src={bookAddIconUrl}
+                src={folderDockIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className="shelf-dock-btn"
+              aria-label="내 계정"
+              title="내 계정"
+              disabled={!user}
+              onClick={() => setAccountModalOpen(true)}
+            >
+              <img
+                src={userCircleIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className={`shelf-dock-btn${
+                addNoteOpen ? ' shelf-dock-btn--active' : ''
+              }`}
+              aria-label="메모 추가"
+              title="메모 추가"
+              disabled={!canUseCompose}
+              onClick={() => toggleAddNote()}
+            >
+              <img
+                src={noteAddIconUrl}
                 alt=""
                 width={20}
                 height={20}
@@ -5420,25 +5720,6 @@ export function HomePage() {
             >
               <img
                 src={homeMenuIconUrl}
-                alt=""
-                width={20}
-                height={20}
-                decoding="async"
-              />
-            </button>
-            <button
-              type="button"
-              className="shelf-dock-btn"
-              aria-label="태그 뷰"
-              title="태그 뷰"
-              onClick={() => {
-                setFolderListSearchOpen(false)
-                setFolderListQuery('')
-                selectBrowseNav('tags')
-              }}
-            >
-              <img
-                src={tagViewDockIconUrl}
                 alt=""
                 width={20}
                 height={20}
@@ -5513,7 +5794,7 @@ export function HomePage() {
               title="뒤로"
               onClick={() => {
                 if (tagViewDrillDown) goBackToTagList()
-                else selectBrowseNav('books')
+                else selectBrowseNav('links')
               }}
             >
               <img
@@ -5878,6 +6159,8 @@ export function HomePage() {
                       placeholder="내용을 입력하세요"
                       rows={5}
                       disabled={!!loadError}
+                      photos={bootstrapPhotos}
+                      onPhotosChange={setBootstrapPhotos}
                     />
                     {bootstrapFieldHint === 'body' ? (
                       <p className="composer-field-hint" role="status">
@@ -5922,7 +6205,8 @@ export function HomePage() {
               }${
                 homeBrowseNav === 'books' ? ' parent-tag-rail-section--books-view' : ''
               }${
-                homeBrowseNav === 'books' && !booksRailExpandedParentId
+                (homeBrowseNav === 'books' && !booksRailExpandedParentId) ||
+                (homeBrowseNav === 'links' && !selectedSourceId)
                   ? ' parent-tag-rail-section--folder-shelf'
                   : ''
               }${
@@ -5933,9 +6217,14 @@ export function HomePage() {
                   : ''
               }${
                 homeBrowseNav === 'links' &&
-                linksViewMode === 'all' &&
+                linksShelfViewMode === 'all' &&
                 !selectedSourceId
                   ? ' parent-tag-rail-section--links-all'
+                  : ''
+              }${
+                (homeBrowseNav === 'links' && !selectedSourceId) ||
+                (homeBrowseNav === 'books' && !booksRailExpandedParentId)
+                  ? ' parent-tag-rail-section--shelf-dock'
                   : ''
               }`}
               aria-label={browseRailAriaLabel}
@@ -6101,6 +6390,7 @@ export function HomePage() {
                     onTagFilter={openTagViewFromNote}
                     onLoadMore={() => void loadMoreSourceNotes()}
                     onEnsureNoteBody={hydrateNoteBody}
+                    onPageNavChange={onKkamjiPageNavChange}
                   />
                 )
               ) : homeBrowseNav === 'links' ? (
@@ -6111,83 +6401,142 @@ export function HomePage() {
                           inputRef={searchInputRef}
                           value={tagSearch}
                           onChange={handleSearchChange}
-                          placeholder="책 이름 검색"
-                          ariaLabel="책 이름 검색"
+                          placeholder="책·폴더 이름 검색"
+                          ariaLabel="책·폴더 이름 검색"
                         />
                       </div>
                     ) : null}
-                    {linksViewMode === 'all' ? (
+                    {linksShelfViewMode === 'all' ? (
                       <div className="links-all-stage">
-                        {linksAllHoverSource && !shelfSearchOpen ? (
-                          <LinksAllHoverCard source={linksAllHoverSource} />
-                        ) : null}
                       <div
                         ref={parentTagRailScrollRef}
-                        className="links-all-scroll"
+                        className={`links-all-scroll${
+                          allViewStacked ? ' links-all-scroll--stacked' : ''
+                        }`}
                         aria-label="전체"
-                        onPointerLeave={() => setHoverSourceId(null)}
                       >
-                        {sourcesForAllLinksView.length === 0 ? (
+                        {!allViewHasBooks && !allViewHasFolders ? (
                           <p className="notes-hint links-all-empty">
                             {hasActiveSearch
-                              ? '검색한 책이 없습니다.'
-                              : '등록된 도서가 없습니다.'}
+                              ? '검색한 책이나 폴더가 없습니다.'
+                              : '등록된 책이나 폴더가 없습니다.'}
                           </p>
                         ) : (
-                          <div className="links-all-shelf">
-                            <ul className="parent-tag-rail links-all-rail">
-                              {sourcesForAllLinksView.map((s) => {
-                                return (
-                                  <li
-                                    key={s.id}
-                                    ref={(el) => {
-                                      if (el) tagSpineSlotRefs.current.set(s.id, el)
-                                      else tagSpineSlotRefs.current.delete(s.id)
-                                    }}
-                                    className="parent-tag-spine-slot"
+                          <>
+                            {allViewHasBooks ? (
+                              <section
+                                className={
+                                  allViewStacked
+                                    ? 'links-category-shelf'
+                                    : 'links-all-shelf-host'
+                                }
+                              >
+                                <div
+                                  className={
+                                    allViewStacked
+                                      ? 'links-category-shelf-scroll'
+                                      : 'links-all-shelf'
+                                  }
+                                >
+                                  <ul
+                                    className={`parent-tag-rail ${
+                                      allViewStacked
+                                        ? 'links-category-shelf-rail'
+                                        : 'links-all-rail'
+                                    }`}
                                   >
-                                    <div className="parent-tag-spine-group">
-                                      <SourceSpineCard
-                                        source={s}
-                                        selected={false}
-                                        expanded={false}
-                                        maxSpineHeight={spineHeightMaxFor(s)}
-                                        onSelect={(event) =>
-                                          openSourceCoverPreview(s.id, event)
-                                        }
-                                        onSpineSize={(size) =>
-                                          rememberSpineSize(s.id, size)
-                                        }
-                                        onHoverStart={
-                                          isSourceViewNoneId(s.id)
-                                            ? undefined
-                                            : () => setHoverSourceId(s.id)
-                                        }
-                                      />
-                                      {previewSourceId === s.id &&
-                                      !isSourceViewNoneId(s.id) ? (
-                                        <SourceCoverPreview
-                                          source={s}
-                                          spineHeight={previewSpineHeight}
-                                          opening={coverOpeningId === s.id}
-                                          onOpen={openSourceFromCoverPreview}
-                                          onEdit={
-                                            canUseCompose
-                                              ? () => {
-                                                  setRailEditingTag(null)
-                                                  setRailEditingParentTag(null)
-                                                  setRailEditingSource(s)
+                                    {sourcesForAllLinksView.map((s) => {
+                                      return (
+                                        <li
+                                          key={s.id}
+                                          ref={(el) => {
+                                            if (el)
+                                              tagSpineSlotRefs.current.set(
+                                                s.id,
+                                                el,
+                                              )
+                                            else
+                                              tagSpineSlotRefs.current.delete(
+                                                s.id,
+                                              )
+                                          }}
+                                          className="parent-tag-spine-slot"
+                                        >
+                                          <div className="parent-tag-spine-group">
+                                            <SourceSpineCard
+                                              source={s}
+                                              selected={false}
+                                              expanded={false}
+                                              maxSpineHeight={spineHeightMaxFor(
+                                                s,
+                                              )}
+                                              onSelect={(event) =>
+                                                openSourceCoverPreview(
+                                                  s.id,
+                                                  event,
+                                                )
+                                              }
+                                              onSpineSize={(size) =>
+                                                rememberSpineSize(s.id, size)
+                                              }
+                                            />
+                                            {previewSourceId === s.id &&
+                                            !isSourceViewNoneId(s.id) ? (
+                                              <SourceCoverPreview
+                                                source={s}
+                                                spineHeight={previewSpineHeight}
+                                                opening={
+                                                  coverOpeningId === s.id
                                                 }
-                                              : undefined
-                                          }
-                                        />
-                                      ) : null}
-                                    </div>
-                                  </li>
-                                )
-                              })}
-                            </ul>
-                          </div>
+                                                onOpen={
+                                                  openSourceFromCoverPreview
+                                                }
+                                                onEdit={
+                                                  canUseCompose
+                                                    ? () => {
+                                                        setRailEditingTag(null)
+                                                        setRailEditingParentTag(
+                                                          null,
+                                                        )
+                                                        setRailEditingSource(s)
+                                                      }
+                                                    : undefined
+                                                }
+                                              />
+                                            ) : null}
+                                          </div>
+                                        </li>
+                                      )
+                                    })}
+                                  </ul>
+                                </div>
+                              </section>
+                            ) : null}
+                            {allViewHasFolders ? (
+                              <HomeFolderFileView
+                                sectionOnly
+                                folders={foldersForFileView}
+                                memoCounts={parentTreeMemoCounts}
+                                scrollRef={parentTagRailScrollRef}
+                                slotRef={(folderId, el) => {
+                                  if (el)
+                                    tagSpineSlotRefs.current.set(folderId, el)
+                                  else
+                                    tagSpineSlotRefs.current.delete(folderId)
+                                }}
+                                onOpenFolder={enterFolderView}
+                                onEditFolder={
+                                  canUseCompose
+                                    ? (folder) => {
+                                        setRailEditingTag(null)
+                                        setRailEditingSource(null)
+                                        setRailEditingParentTag(folder)
+                                      }
+                                    : undefined
+                                }
+                              />
+                            ) : null}
+                          </>
                         )}
                       </div>
                       </div>
@@ -6199,7 +6548,34 @@ export function HomePage() {
                           linksViewMode === 'shelf' ? '개인 책장' : '분류'
                         }
                       >
-                        {sourceGroupedShelves.length === 0 ? (
+                        {linksViewMode === 'category' &&
+                        foldersForFileView.length > 0 ? (
+                          <HomeFolderFileView
+                            sectionOnly
+                            folders={foldersForFileView}
+                            memoCounts={parentTreeMemoCounts}
+                            scrollRef={parentTagRailScrollRef}
+                            slotRef={(folderId, el) => {
+                              if (el) tagSpineSlotRefs.current.set(folderId, el)
+                              else tagSpineSlotRefs.current.delete(folderId)
+                            }}
+                            onOpenFolder={enterFolderView}
+                            onEditFolder={
+                              canUseCompose
+                                ? (folder) => {
+                                    setRailEditingTag(null)
+                                    setRailEditingSource(null)
+                                    setRailEditingParentTag(folder)
+                                  }
+                                : undefined
+                            }
+                          />
+                        ) : null}
+                        {sourceGroupedShelves.length === 0 &&
+                        !(
+                          linksViewMode === 'category' &&
+                          foldersForFileView.length > 0
+                        ) ? (
                           <p className="notes-hint links-all-empty">
                             {hasActiveSearch
                               ? '검색한 책이 없습니다.'
@@ -6208,7 +6584,8 @@ export function HomePage() {
                                 : '등록된 도서가 없습니다.'}
                           </p>
                         ) : null}
-                        {sourceGroupedShelves.map((shelf) => (
+                        {sourceGroupedShelves.map((shelf, shelfIndex) => (
+                          <Fragment key={shelf.categoryKey}>
                           <section
                             key={shelf.categoryKey}
                             ref={(el) => {
@@ -6294,7 +6671,71 @@ export function HomePage() {
                               </ul>
                             </div>
                           </section>
+                          {linksViewMode === 'shelf' &&
+                          combinedFolderShelves[shelfIndex] ? (
+                            <HomeFolderFileView
+                              sectionOnly
+                              sectionTitle={
+                                combinedFolderShelves[shelfIndex].name ===
+                                SOURCE_SHELF_NONE
+                                  ? null
+                                  : combinedFolderShelves[shelfIndex].name
+                              }
+                              folders={combinedFolderShelves[shelfIndex].folders}
+                              memoCounts={parentTreeMemoCounts}
+                              scrollRef={parentTagRailScrollRef}
+                              slotRef={(folderId, el) => {
+                                if (el) tagSpineSlotRefs.current.set(folderId, el)
+                                else tagSpineSlotRefs.current.delete(folderId)
+                              }}
+                              onOpenFolder={enterFolderView}
+                              onEditFolder={
+                                canUseCompose
+                                  ? (folder) => {
+                                      setRailEditingTag(null)
+                                      setRailEditingSource(null)
+                                      setRailEditingParentTag(folder)
+                                    }
+                                  : undefined
+                              }
+                            />
+                          ) : null}
+                          </Fragment>
                         ))}
+                        {linksViewMode === 'shelf'
+                          ? combinedFolderShelves
+                              .slice(sourceGroupedShelves.length)
+                              .map((shelf) => (
+                                <HomeFolderFileView
+                                  key={shelf.id}
+                                  sectionOnly
+                                  sectionTitle={
+                                    shelf.name === SOURCE_SHELF_NONE
+                                      ? null
+                                      : shelf.name
+                                  }
+                                  folders={shelf.folders}
+                                  memoCounts={parentTreeMemoCounts}
+                                  scrollRef={parentTagRailScrollRef}
+                                  slotRef={(folderId, el) => {
+                                    if (el)
+                                      tagSpineSlotRefs.current.set(folderId, el)
+                                    else
+                                      tagSpineSlotRefs.current.delete(folderId)
+                                  }}
+                                  onOpenFolder={enterFolderView}
+                                  onEditFolder={
+                                    canUseCompose
+                                      ? (folder) => {
+                                          setRailEditingTag(null)
+                                          setRailEditingSource(null)
+                                          setRailEditingParentTag(folder)
+                                        }
+                                      : undefined
+                                  }
+                                />
+                              ))
+                          : null}
                       </div>
                     )}
                   </>
@@ -6343,6 +6784,7 @@ export function HomePage() {
                   sourceCatalog={sourceCatalogMap}
                   onLoadMore={() => void loadMoreTagNotes()}
                   onEnsureNoteBody={hydrateNoteBody}
+                  onPageNavChange={onKkamjiPageNavChange}
                   onEdit={canUseCompose ? openEditNote : undefined}
                   onTagFilter={openTagViewFromNote}
                   onSourceFilter={filterBySourceFromCard}
@@ -6578,6 +7020,17 @@ export function HomePage() {
             await syncAllFromServer()
           }}
           onSaveError={(message) => setSaveError(message)}
+          listPin={
+            listPinScope
+              ? {
+                  kind: listPinScope.kind,
+                  contextId: listPinScope.contextId,
+                }
+              : null
+          }
+          onToggleListPin={(note, nextPinned) => {
+            void setListContextPin(note, nextPinned)
+          }}
         />
       ) : null}
 
@@ -6694,6 +7147,9 @@ export function HomePage() {
           subscriptionEnabled={isSupabaseConfigured}
           onAfterOpen={refreshAccountSubscription}
           onSignOut={signOut}
+          onOpenAdmin={
+            isAppAdminUser(user) ? () => navigate('/admin') : undefined
+          }
         />
       ) : null}
 

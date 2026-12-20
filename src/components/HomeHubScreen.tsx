@@ -59,6 +59,13 @@ export function HomeHubScreen({
           aria-label="폴더"
           onClick={() => onSelectView('books')}
         />
+        <button
+          type="button"
+          className="home-hub-tag-link"
+          onClick={() => onSelectView('tags')}
+        >
+          태그
+        </button>
         {showAdminEntry ? (
           <button
             type="button"

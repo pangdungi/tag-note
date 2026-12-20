@@ -8,10 +8,15 @@ import {
 } from '../lib/notesApi'
 import { displaySourceTitle } from '../lib/sourceUtils'
 import { displayTagName, formatHashtagLabel } from '../lib/tagUtils'
-import { MemoBodyContent } from './MemoBodyContent'
+import { MemoBodyWithPhotos } from './MemoBodyWithPhotos'
 import { useOpenOnTap } from '../hooks/useOpenOnTap'
-import caretLeftUrl from '../assets/kkamji-caret-left.png'
-import caretRightUrl from '../assets/kkamji-caret-right.png'
+export type KkamjiPageNav = {
+  canPrev: boolean
+  canNext: boolean
+  goPrev: () => void
+  goNext: () => void
+}
+
 type Props = {
   notes: NoteWithTags[]
   loading: boolean
@@ -33,6 +38,7 @@ type Props = {
   onFocusNoteConsumed?: () => void
   onLoadMore?: () => void | Promise<void>
   onEnsureNoteBody?: (note: NoteWithTags) => void | Promise<unknown>
+  onPageNavChange?: (nav: KkamjiPageNav | null) => void
 }
 
 type KkamjiSlice = {
@@ -83,6 +89,12 @@ type KkamjiMeasure = {
    * 이 전에는 칸을 나누지 않는다. 메모 본문이 이미 시작한 뒤의 줄나눔은 괜찮다.
    */
   headEnd: number
+}
+
+/** 남은 높이가 있어도 다음 글줄이 없으면 메모는 끝난 것이다. 줄 아래 여백 때문에 옆 칸을 건너뛰지 않는다. */
+function kkamjiPlaced(done: number, box: KkamjiMeasure) {
+  if (done >= box.height - 0.5) return true
+  return !box.lines.some((line) => line.bottom > done + 0.5)
 }
 
 /** 한 줄이 통째로 들어갈 때만 그 줄까지 넣는다. 글자 한가운데에서는 끊지 않는다. */
@@ -235,7 +247,7 @@ function packKkamjiPages(
   const pour = (index: number, box: KkamjiMeasure, placed: number) => {
     let done = placed
     let guard = 0
-    while (done < box.height - 0.5 && column < columnCount && guard < 12) {
+    while (!kkamjiPlaced(done, box) && column < columnCount && guard < 12) {
       guard += 1
       const room = limit - used
       if (room <= 0.5) {
@@ -243,12 +255,18 @@ function packKkamjiPages(
         continue
       }
       let take = lineSnapTake(done, Math.min(room, box.height - done), box)
-      if (take <= 0.5) {
-        const headRemain = box.headEnd - done
-        if (used <= 0.5 && headRemain > room + 0.5) {
-          take = Math.min(box.height - done, headRemain)
+        if (take <= 0.5) {
+          const headRemain = box.headEnd - done
+          if (used <= 0.5 && headRemain > room + 0.5) {
+            take = Math.min(box.height - done, headRemain)
+          }
         }
-      }
+        if (take <= 0.5 && used <= 0.5) {
+          const nextLine = box.lines.find((line) => line.bottom > done + 0.5)
+          if (nextLine && nextLine.bottom - done > room + 0.5) {
+            take = Math.min(box.height - done, nextLine.bottom - done)
+          }
+        }
       if (take <= 0.5) {
         nextColumn()
         continue
@@ -264,7 +282,7 @@ function packKkamjiPages(
         index,
         offset: done,
         height: sliceHeight,
-        tail: snappedEnd >= box.height - 0.5,
+        tail: kkamjiPlaced(snappedEnd, box),
       })
       done = snappedEnd
       used += sliceHeight + bleed
@@ -274,18 +292,23 @@ function packKkamjiPages(
 
   blocks.forEach((box, index) => {
     const height = Math.max(box.height, 1)
+    const block = { ...box, height }
     let placed = 0
     let guard = 0
-    while (placed < height - 0.5 && guard < 12) {
+    while (!kkamjiPlaced(placed, block) && guard < 12) {
       guard += 1
       if (column >= columnCount) commit()
-      const next = pour(index, { ...box, height }, placed)
+      const next = pour(index, block, placed)
       if (next <= placed + 0.5) {
+        if (column < columnCount) {
+          nextColumn()
+          continue
+        }
         commit()
         continue
       }
       placed = next
-      if (placed < height - 0.5 && column >= columnCount) commit()
+      if (!kkamjiPlaced(placed, block) && column >= columnCount) commit()
     }
     if (gap > 0 && column < columnCount) {
       const col = columns[column]
@@ -359,7 +382,6 @@ function KkamjiMemo({
           onEdit?.(note)
         }
       }}
-      role={canEdit ? 'button' : undefined}
       tabIndex={canEdit ? 0 : undefined}
       aria-label={canEdit ? '메모 수정' : undefined}
     >
@@ -422,11 +444,12 @@ function KkamjiMemo({
           ) : null}
         </div>
       ) : null}
-      <MemoBodyContent
+      <MemoBodyWithPhotos
         as="div"
         body={loading ? '' : body}
+        photos={loading ? [] : note.photos}
         className={`kkamji-memo-text${
-          !body && !loading ? ' tag-memos-flip-text--empty' : ''
+          !body && !note.photos?.length && !loading ? ' tag-memos-flip-text--empty' : ''
         }`}
         emptyLabel={loading ? '불러오는 중…' : '내용 없음'}
       />
@@ -595,6 +618,7 @@ export function FolderMemosView({
   loadingMore = false,
   onLoadMore,
   onEnsureNoteBody,
+  onPageNavChange,
 }: Props) {
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState<KkamjiPage[]>([emptyKkamjiPage()])
@@ -873,6 +897,23 @@ export function FolderMemosView({
     return () => window.removeEventListener('keydown', onKey)
   }, [pages.length, hasMore, loadingMore])
 
+  const goByRef = useRef(goBy)
+  goByRef.current = goBy
+
+  useEffect(() => {
+    if (!onPageNavChange) return
+    onPageNavChange({
+      canPrev: page > 0,
+      canNext: page < pages.length - 1 || hasMore,
+      goPrev: () => goByRef.current(-1),
+      goNext: () => goByRef.current(1),
+    })
+  }, [hasMore, onPageNavChange, page, pages.length])
+
+  useEffect(() => {
+    return () => onPageNavChange?.(null)
+  }, [onPageNavChange])
+
   return (
     <div
       className={`folder-memos-view folder-memos-view--page folder-memos-view--flip${
@@ -919,34 +960,6 @@ export function FolderMemosView({
             className="tag-memos-flip-page tag-memos-flip-page--front"
             ref={fitRef}
           >
-            <button
-              type="button"
-              className="kkamji-margin-arrow kkamji-margin-arrow--prev"
-              aria-label="이전"
-              disabled={page <= 0}
-              onClick={() => goBy(-1)}
-            >
-              <img
-                src={caretLeftUrl}
-                alt=""
-                className="kkamji-margin-arrow-img"
-                draggable={false}
-              />
-            </button>
-            <button
-              type="button"
-              className="kkamji-margin-arrow kkamji-margin-arrow--next"
-              aria-label="다음"
-              disabled={page >= pages.length - 1 && !hasMore}
-              onClick={() => goBy(1)}
-            >
-              <img
-                src={caretRightUrl}
-                alt=""
-                className="kkamji-margin-arrow-img"
-                draggable={false}
-              />
-            </button>
             <div
               className="kkamji-slot"
               style={{

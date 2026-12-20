@@ -6,6 +6,7 @@ import { ConfirmModal } from './ConfirmModal'
 import { displaySourceTitle, sourceTitleKey } from '../lib/sourceUtils'
 import {
   createNoteWithTags,
+  type NoteContextPinKind,
   type NoteWithTags,
   type SourceRow,
   type TagRow,
@@ -13,7 +14,13 @@ import {
 import { normalizeTagInput } from '../lib/tagUtils'
 import { MemoNoteEditor } from './MemoNoteEditor'
 import { CloseIcon } from './CloseIcon'
+import { ListPinIcon } from './ListPinIcon'
 import { readMemoEditorBody } from '../lib/memoQuickEmojis'
+import {
+  photosFromDrafts,
+  saveNotePhotos,
+  type NotePhotoDraft,
+} from '../lib/notePhotosApi'
 
 type SavedOptions = {
   /** 서버 저장 성공 후 임시(로컬) 메모 id를 교체할 때 */
@@ -43,6 +50,11 @@ type Props = {
   onSaved: (note: NoteWithTags, options?: SavedOptions) => void | Promise<void>
   onSaveFailed?: (tempId: string) => void | Promise<void>
   onSaveError?: (message: string) => void
+  listPin?: {
+    kind: NoteContextPinKind
+    contextId: string
+  } | null
+  onToggleListPin?: (note: NoteWithTags, nextPinned: boolean) => void
 }
 
 function buildSeedTags(
@@ -88,6 +100,7 @@ function buildLocalPreviewNote(
   source: SelectedSource | null,
   tags: SelectedTag[],
   allTags: TagRow[],
+  isPinned: boolean,
 ): NoteWithTags {
   const srcTitle = source?.title.trim() ?? ''
   return {
@@ -99,6 +112,7 @@ function buildLocalPreviewNote(
       ? { id: source.id, title: srcTitle }
       : null,
     created_at: new Date().toISOString(),
+    is_pinned: isPinned,
     note_tags: tags.map((t) => {
       const tagId = t.id ?? `pending-${t.name}`
       const persisted = allTags.find((row) => row.id === t.id)
@@ -130,6 +144,8 @@ export function AddNoteModal({
   onSaved,
   onSaveFailed,
   onSaveError,
+  listPin = null,
+  onToggleListPin,
 }: Props) {
   const titleId = useId()
   const idBase = useId()
@@ -137,6 +153,7 @@ export function AddNoteModal({
 
   const [tags, setTags] = useState<SelectedTag[]>([])
   const [body, setBody] = useState('')
+  const [photos, setPhotos] = useState<NotePhotoDraft[]>([])
   const [selectedSource, setSelectedSource] = useState<SelectedSource | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [fieldHint, setFieldHint] = useState<'tags' | 'body' | null>(null)
@@ -144,6 +161,7 @@ export function AddNoteModal({
   const [pendingPasteSource, setPendingPasteSource] = useState<string | null>(
     null,
   )
+  const [listPinned, setListPinned] = useState(false)
   const prevOpenRef = useRef(false)
   const savingRef = useRef(false)
   const allTagsRef = useRef(allTags)
@@ -166,11 +184,13 @@ export function AddNoteModal({
     if (!open) {
       prevOpenRef.current = false
       setBody('')
+      setPhotos([])
       setTags([])
       setSelectedSource(null)
       setError(null)
       setFieldHint(null)
       setPendingPasteSource(null)
+      setListPinned(false)
       return
     }
 
@@ -190,12 +210,14 @@ export function AddNoteModal({
     const seedBody = initialBodyRef.current
     setTags(seed)
     setBody(seedBody)
+    setPhotos([])
     setSelectedSource(
       seedSource
         ? { id: seedSource.id, title: seedSource.title }
         : null,
     )
     setError(null)
+    setListPinned(false)
     setFieldHint(seedBody.trim() && seed.length === 0 ? 'tags' : null)
     setPendingPasteSource(null)
     setComposeSession((n) => n + 1)
@@ -223,14 +245,42 @@ export function AddNoteModal({
           <h2 id={titleId} className="tag-manage-title">
             {modalTitle}
           </h2>
-          <button
-            type="button"
-            className="tag-manage-close"
-            aria-label={`${modalTitle} 닫기`}
-            onClick={() => onClose()}
-          >
-            <CloseIcon />
-          </button>
+          <div className="edit-note-modal-head-actions">
+            {listPin && onToggleListPin ? (
+              <button
+                type="button"
+                className={`edit-note-pin-btn edit-note-list-pin-btn${
+                  listPinned ? ' edit-note-pin-btn--on' : ''
+                }`}
+                aria-pressed={listPinned}
+                aria-label={
+                  listPinned
+                    ? '이 목록에서 고정 해제'
+                    : '이 목록 위에 고정'
+                }
+                title={
+                  listPin.kind === 'source'
+                    ? listPinned
+                      ? '이 책에서 고정 해제'
+                      : '이 책 위에 고정'
+                    : listPinned
+                      ? '이 폴더에서 고정 해제'
+                      : '이 폴더 위에 고정'
+                }
+                onClick={() => setListPinned((cur) => !cur)}
+              >
+                <ListPinIcon className="edit-note-pin-icon" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="tag-manage-close"
+              aria-label={`${modalTitle} 닫기`}
+              onClick={() => onClose()}
+            >
+              <CloseIcon />
+            </button>
+          </div>
         </div>
         <div className="edit-note-modal-scroll">
           <div className="edit-note-modal-body">
@@ -289,6 +339,8 @@ export function AddNoteModal({
                 placeholder="내용을 입력하세요"
                 rows={5}
                 scrollClamp
+                photos={photos}
+                onPhotosChange={setPhotos}
               />
               {fieldHint === 'body' ? (
                 <p className="composer-field-hint" role="status">
@@ -348,14 +400,21 @@ export function AddNoteModal({
                     color_index: hit?.color_index ?? 0,
                   }
                 })
-                const preview = buildLocalPreviewNote(
-                  tempId,
-                  saveBody,
-                  selectedSource,
-                  previewTags,
-                  allTags,
-                )
+                const preview = {
+                  ...buildLocalPreviewNote(
+                    tempId,
+                    saveBody,
+                    selectedSource,
+                    previewTags,
+                    allTags,
+                    false,
+                  ),
+                  photos: photosFromDrafts(tempId, photos),
+                }
                 void onSaved(preview, { pending: true })
+                if (listPin && listPinned) {
+                  onToggleListPin?.(preview, true)
+                }
                 onClose()
                 void (async () => {
                   try {
@@ -370,8 +429,10 @@ export function AddNoteModal({
                         sourceId: selectedSource?.id ?? null,
                         tags: saveTags,
                       },
+                      false,
                     )
-                    await onSaved(note, { replacingId: tempId })
+                    const savedPhotos = await saveNotePhotos(userId, note.id, photos)
+                    await onSaved({ ...note, photos: savedPhotos }, { replacingId: tempId })
                   } catch (e) {
                     console.error('[태그노트] AddNoteModal 저장 실패', {
                       tempId,

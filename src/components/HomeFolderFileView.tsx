@@ -24,6 +24,9 @@ type Props = {
   scrollRef: RefObject<HTMLDivElement | null>
   slotRef: (folderId: string, el: HTMLElement | null) => void
   emptyHint?: string
+  /** 책 책장과 한 줄로 이어 붙일 때. 바깥 세로 스크롤은 책장이 맡는다. */
+  sectionOnly?: boolean
+  sectionTitle?: string | null
   onOpenFolder?: (folderId: string) => void
   onEditFolder?: (folder: TagRow) => void
 }
@@ -35,6 +38,8 @@ export function HomeFolderFileView({
   scrollRef,
   slotRef,
   emptyHint = '폴더가 없습니다. 위의 폴더 추가로 만드세요.',
+  sectionOnly = false,
+  sectionTitle = null,
   onOpenFolder,
   onEditFolder,
 }: Props) {
@@ -126,6 +131,25 @@ export function HomeFolderFileView({
           <div className="folder-binder-ledge" aria-hidden="true" />
         </div>
       </div>
+    )
+  }
+
+  if (sectionOnly) {
+    return (
+      <section
+        className="folder-binder-shelf-section"
+        style={binderShelfStyle}
+        aria-label={sectionTitle ? `${sectionTitle} 책장` : '폴더 책장'}
+      >
+        {sectionTitle ? (
+          <h3 className="folder-binder-shelf-heading">{sectionTitle}</h3>
+        ) : null}
+        {folders.length === 0 ? (
+          <p className="notes-hint folder-binder-empty">{emptyHint}</p>
+        ) : (
+          renderFolders(folders)
+        )}
+      </section>
     )
   }
 
