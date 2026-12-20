@@ -570,71 +570,6 @@ body:has(.home-hub--archive),
   object-position: center 78%;
 }
 
-.home-hub .home-hub-side-shade {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  bottom: 0;
-  width: 28%;
-  pointer-events: none;
-}
-
-.home-hub .home-hub-side-shade--left {
-  left: 0;
-  background: linear-gradient(
-    to right,
-    #000000 0%,
-    rgb(0 0 0 / 82%) 28%,
-    rgb(0 0 0 / 34%) 62%,
-    transparent 100%
-  );
-}
-
-.home-hub .home-hub-side-shade--right {
-  right: 0;
-  background: linear-gradient(
-    to left,
-    #000000 0%,
-    rgb(0 0 0 / 82%) 28%,
-    rgb(0 0 0 / 34%) 62%,
-    transparent 100%
-  );
-}
-
-.home-hub .home-hub-top-shade {
-  position: absolute;
-  z-index: 2;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 28%;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    #000000 0%,
-    rgb(0 0 0 / 82%) 28%,
-    rgb(0 0 0 / 34%) 62%,
-    transparent 100%
-  );
-}
-
-.home-hub .home-hub-bottom-shade {
-  position: absolute;
-  z-index: 2;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 28%;
-  pointer-events: none;
-  background: linear-gradient(
-    to top,
-    #000000 0%,
-    rgb(0 0 0 / 82%) 28%,
-    rgb(0 0 0 / 34%) 62%,
-    transparent 100%
-  );
-}
-
 .home-hub-hit {
   appearance: none;
   -webkit-appearance: none;
@@ -1700,9 +1635,7 @@ body:has(.home-main--parent-rail-hero) {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--paper-fill);
   border-bottom: 1px solid var(--border);
 }
 
@@ -1840,9 +1773,7 @@ body:has(.home-main--parent-rail-hero) {
   top: 0;
   z-index: 15;
   padding: calc(0.65rem + env(safe-area-inset-top, 0px)) 1rem 0.75rem;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--paper-fill);
 }
 
 /* 메모 목록이 열릴 때만 헤더·태그 아래 구분선 표시 */
@@ -2060,8 +1991,6 @@ body:has(.parent-tag-rail-section--books-view) .home-add-text-btn {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 90%),
     0 1px 3px rgb(0 0 0 / 12%);
-  backdrop-filter: blur(12px) saturate(1.5);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
 }
 
 .home-hub-back.home-shelf-glass-btn .btn--icon-img {
@@ -2082,8 +2011,6 @@ body:has(.parent-tag-rail-section--books-view) .home-add-text-btn {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 90%),
     0 1px 3px rgb(0 0 0 / 12%);
-  backdrop-filter: blur(12px) saturate(1.5);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
 }
 
 .home-add-text-btn.home-shelf-glass-btn .btn--icon-img {
@@ -4102,8 +4029,6 @@ body:has(.parent-tag-rail-section--links-shelf) .home-shelf-glass-btn {
   border-radius: 999px;
   background: rgb(255 255 255 / 16%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 55%);
-  backdrop-filter: blur(12px) saturate(1.5);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
   color: #ffffff;
 }
 
@@ -4191,9 +4116,18 @@ body:has(.parent-tag-rail-section--links-shelf)
 }
 
 body:has(.parent-tag-rail-section--links-shelf) .home-top-tag-search,
+body:has(.parent-tag-rail-section--folder-shelf) .home-top-tag-search,
 body:has(.parent-tag-rail-section--tag-view) .home-top-tag-search {
   background: #000000;
   color: #f4f4f4;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body:has(.parent-tag-rail-section--links-shelf) *,
+body:has(.parent-tag-rail-section--folder-shelf) *,
+body:has(.parent-tag-rail-section--tag-view) *,
+body:has(.tag-view-detail-head) * {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -4207,8 +4141,8 @@ body:has(.parent-tag-rail-section--tag-view) .home-search-wrap--header {
   background: rgb(255 255 255 / 12%);
   border: 1.5px solid #ffffff;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 40%);
-  backdrop-filter: blur(12px) saturate(1.5);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 body:has(.parent-tag-rail-section--links-shelf)

@@ -43,10 +43,6 @@ export function HomeHubScreen({
             onClick={onOpenAccount}
           />
         </div>
-        <span className="home-hub-top-shade" aria-hidden="true" />
-        <span className="home-hub-bottom-shade" aria-hidden="true" />
-        <span className="home-hub-side-shade home-hub-side-shade--left" aria-hidden="true" />
-        <span className="home-hub-side-shade home-hub-side-shade--right" aria-hidden="true" />
         <button
           type="button"
           className="home-hub-hit home-hub-hit--books"

@@ -177,6 +177,7 @@ import bookAddIconUrl from '../assets/book-add-icon.svg'
 import noteAddIconUrl from '../assets/note-add-icon.png'
 import homeMenuIconUrl from '../assets/home-menu-icon.png'
 import folderDockIconUrl from '../assets/home-hub-icon-folder.png'
+import tagViewDockIconUrl from '../assets/tag-view-dock-icon.png'
 import backIconUrl from '../assets/back-icon.png'
 import memoViewScrollIconUrl from '../assets/memo-view-scroll.svg'
 import memoViewKkamjiIconUrl from '../assets/memo-view-kkamji.svg'
@@ -3529,7 +3530,6 @@ export function HomePage() {
   }
 
   function enterFolderView(folderId: string) {
-    dismissShelfSearch()
     setHomeHubOpen(false)
     setHomeBrowseNav('books')
     setTagFilterNav('books')
@@ -3666,6 +3666,9 @@ export function HomePage() {
   }
 
   function dismissShelfSearch() {
+    if (hasActiveSearch && homeBrowseNav === 'links' && !selectedSourceId) {
+      setLinksViewMode('all')
+    }
     setTagSearch('')
     setSearchNotesResult(null)
     setSearchError(null)
@@ -3680,7 +3683,6 @@ export function HomePage() {
     sourceId: string,
     event: { currentTarget: EventTarget & HTMLElement },
   ) {
-    dismissShelfSearch()
     if (isSourceViewNoneId(sourceId)) {
       openSourceMemosFlip(sourceId)
       return
@@ -5281,18 +5283,6 @@ export function HomePage() {
   }
 
   useEffect(() => {
-    if (!showShelfDock || !hasActiveSearch) return
-    const onClick = (event: MouseEvent) => {
-      const target = event.target
-      if (!(target instanceof Element)) return
-      if (target.closest('.links-shelf-search')) return
-      dismissShelfSearch()
-    }
-    document.addEventListener('click', onClick)
-    return () => document.removeEventListener('click', onClick)
-  }, [hasActiveSearch, showShelfDock])
-
-  useEffect(() => {
     if (showFolderListSearch) return
     setFolderListSearchOpen(false)
     setFolderListQuery('')
@@ -5666,6 +5656,24 @@ export function HomePage() {
             >
               <img
                 src={folderDockIconUrl}
+                alt=""
+                width={20}
+                height={20}
+                decoding="async"
+              />
+            </button>
+            <button
+              type="button"
+              className="shelf-dock-btn"
+              aria-label="태그"
+              title="태그"
+              onClick={() => {
+                dismissShelfSearch()
+                selectBrowseNav('tags')
+              }}
+            >
+              <img
+                src={tagViewDockIconUrl}
                 alt=""
                 width={20}
                 height={20}
